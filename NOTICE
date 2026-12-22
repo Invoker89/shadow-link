@@ -1,0 +1,37 @@
+Shadow Link
+Copyright (C) 2026 Invoker89
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See the file LICENSE for the full text.
+
+Based on:
+1) ByeByeDPI / ByeDPIAndroid (GPL-3.0-or-later)
+   https://github.com/romanvht/ByeByeDPI
+
+2) NOVA (GPL-3.0)
+   https://github.com/confeden/Nova-Android
+
+Third-party components:
+- byedpi / ciadpi (MIT), Copyright (c) 2024 hufrea
+  https://github.com/hufrea/byedpi
+  License: app/src/main/cpp/byedpi/LICENSE
+
+- Zapret2 strategy ideas (MIT)
+  https://github.com/bol-van/zapret
+
+- Igareck components (GPL-3.0-or-later)
+
+- tg-ws-proxy (MIT), Copyright (c) 2026 Flowseal
+  https://github.com/Flowseal/tg-ws-proxy
+  License: third-party/licenses/Flowseal-tg-ws-proxy-MIT.txt
+
+- tg-ws-proxy-rs (GPL-3.0-or-later), source in third-party/tg-ws-proxy-rs/
+
+- hev-socks5-tunnel (MIT)
+  https://github.com/heiher/hev-socks5-tunnel
+  License: app/src/main/jni/hev-socks5-tunnel/LICENSE
+
+The GNU GPL version 3 applies to the combined work as a whole. MIT
+notices above remain valid for the respective portions.

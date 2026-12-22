@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Link NET</string>
+    <string name="app_description">Link NET by Brent (t.me/in322). WARP and Opera connectivity client with transport adaptation.</string>
+    <string name="app_author_name">Brent</string>
+    <string name="app_author_contact">t.me/in322</string>
+    <string name="app_copyright">Copyright (c) 2026 Brent</string>
+    <string name="start_vpn">Start Link NET VPN</string>
+    <string name="stop_vpn">Stop Link NET VPN</string>
+    <string name="vpn_channel_name">VPN Connection Status</string>
+    <string name="linknet_mode_dpi">DPI · Shadow</string>
+    <string name="linknet_mode_tunnel">Туннель · Link</string>
+</resources>

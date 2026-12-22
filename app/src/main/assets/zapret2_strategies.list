@@ -1,0 +1,14 @@
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kh -V80 -Mh -s1+h -d1 -s0+s -An -Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 -S -t6 --tls-pad 1500 --autottl 2:3-12 -d1 -d0+sl
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kd --udp-ttl 0 -l {blob:active_discord} -a6 -An -Kt -n www.google.com -Qr,h -l {blob:tls_google2} -f-1 -S -t5 --autottl 2:3-10 -d1 -d3+s -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -d1 -d0+sl --disorder-ttl 3 -An -Kh -V80 -Mh -s1+h -d1 -s0+s
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_max} -f-1 -t5 -S --autottl 2:3-15 -s1+s -d1 -r1+s -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -f-1 -S -t6 -n www.google.com -Qr,d -l {blob:tls_google} -q1 -s0+sl -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -r1+s -s1+s -d1 -n www.google.com -Qr,d -l {blob:tls_google2} -f-1 -t6 --autottl 2:3-12 -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --quic-rand --quic-upgrade -l {blob:quic_yt_kyber} -a4 --udp-pad 32:1200:1300 -An -Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 -t6 --autottl 2:3-12 -d1 -d0+sl -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --udp-ttl 0 --quic-rand -l {blob:quic_yt_kyber} -a4 --quic-upgrade --fake-data2 {blob:quic_yt_kyber2} --udp-fake2 2 --udp-pad 32:1200:1300 -An -Kt -n www.google.com -Qr,d -l {blob:tls_google3} -f-1 -t6 --tls-pad 1000 --autottl 2:3-12 -d1 -d0+sl -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --udp-ttl 0 --quic-rand -l {blob:quic_google2} -a6 --quic-upgrade --fake-data2 {blob:quic_google3} --udp-fake2 3 --udp-pad 32:1200:1300 -An -Kt -n www.google.com -Qr,d -l {blob:tls_google2} -f-1 -t7 -S --autottl 2:3-10 -d1 -d0+sl -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_google3} -f-1 -t8 --tls-pad 1500 --autottl 2:3-8 -s3+s -d1 -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_4pda} -f-1 -S -t6 --autottl 2:3-12 --disorder-ttl 2 -d1 -d9+s -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kh -V80 -Mh -s1+h -s0+s -o1 -d1 -An -Kt -n www.google.com -Qr,h -l {blob:tls_google} -f-1 -t6 --autottl 2:3-12 -d1 -d0+sl
+-T1.5:16384 -W0.8:2:16384 -Kq --quic-rand -l {blob:quic_google3} -a4 --udp-pad 32:1200:1300 -An -Kt -n www.google.com -Qr -l {blob:tls_google} -f-1 -t5 -S --tls-pad 1000 -s1+s -d0+sl -An -Kh -V80 -Mh -s1+h -d1
+-T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 -S -t5 --autottl 2:3-15 --disorder-ttl 3 -d1 -d0+sl -d3+s -An -Kh -V80 -Mh -s1+h -d1

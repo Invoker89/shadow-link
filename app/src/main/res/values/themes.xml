@@ -1,0 +1,67 @@
+<resources>
+    <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/shadow_cyan</item>
+        <item name="colorPrimaryVariant">#2CA6CC</item>
+        <item name="colorOnPrimary">@color/shadow_bg</item>
+
+        <item name="colorSecondary">@color/shadow_violet</item>
+        <item name="colorSecondaryVariant">#6D5CE0</item>
+        <item name="colorOnSecondary">@color/shadow_bg</item>
+
+        <item name="android:colorBackground">@color/shadow_bg</item>
+        <item name="colorSurface">@color/shadow_surface</item>
+        <item name="colorOnSurface">@color/shadow_text</item>
+        <item name="android:textColorPrimary">@color/shadow_text</item>
+        <item name="android:textColorSecondary">@color/shadow_text_dim</item>
+        <item name="colorControlNormal">@color/shadow_text_dim</item>
+        <item name="colorControlActivated">@color/shadow_cyan</item>
+        <item name="android:colorAccent">@color/shadow_cyan</item>
+
+        <item name="android:windowBackground">@drawable/bg_shadow_screen</item>
+        <item name="android:statusBarColor">@color/shadow_bg</item>
+        <item name="android:navigationBarColor">@color/shadow_bg</item>
+
+        <item name="materialCardViewStyle">@style/SmallShadowCard</item>
+    </style>
+
+    <style name="AppToolbar" parent="Widget.MaterialComponents.Toolbar">
+        <item name="android:background">@color/shadow_bg</item>
+        <item name="titleTextColor">@color/shadow_text</item>
+        <item name="subtitleTextColor">@color/shadow_text_dim</item>
+    </style>
+
+    <style name="SmallShadowCard" parent="Widget.MaterialComponents.CardView">
+        <item name="cardBackgroundColor">@color/shadow_surface</item>
+        <item name="strokeColor">@color/shadow_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="ShadowSegmentButton" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:textColor">@color/shadow_segment_text</item>
+        <item name="backgroundTint">@color/shadow_segment_bg</item>
+        <item name="strokeColor">@color/shadow_segment_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="rippleColor">#335CE0FF</item>
+    </style>
+
+    <style name="CircleButton" parent="Widget.MaterialComponents.Button">
+        <item name="cornerRadius">60dp</item>
+        <item name="android:textSize">0sp</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+    </style>
+
+    <style name="CustomAlertDialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <!-- -->
+    </style>
+
+    <style name="PillCard">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+</resources>

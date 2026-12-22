@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- TG WS: отдать файл во временный каталог, чтобы <поделиться> получил
+         его через Binder и передал получателю через EXTRA_TEXT. -->
+    <cache-path
+        name="tgws_logs"
+        path="logs/" />
+    <!-- Link NET: диагностический лог для экспорта из настроек. -->
+    <cache-path
+        name="logs"
+        path="logs/" />
+    <!-- Link NET: обновления APK (Download/). -->
+    <external-files-path
+        name="updates"
+        path="Download/" />
+</paths>

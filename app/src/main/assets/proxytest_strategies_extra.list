@@ -1,0 +1,14 @@
+-n www.google.com -Qr -f-1 -t8 -d1 -d1+sm -a1
+-n www.google.com -Qr -f-1 -t6 -d1+s -s1+s -a1
+-n www.google.com -Qr -f-1 -t8 -s1+s -d1+s -f-1 -a1
+-n www.google.com -Qr -f-1 -O2 -d1+s -a1
+-f-1 -f-1 -n www.google.com -Qr -t8 -d1 -d1+sm -a1
+-f-1 -t8 -d1 -d1+sm -a1
+-f-1 -n www.google.com -t8 -a1
+-s2+s -d1+sm -s-3 -a1
+-Y -f-1 -n www.google.com -Qr -t8 -d1+s -a1
+-F -n www.google.com -Qr -f-1 -t8 -d1+s -a1
+-n www.google.com -Qr -f-1 -t8 -d1+s -r-5+se -a1
+-f-1 -n www.google.com -Qr -t8 -d1+sm -s1+sm -a1
+-a4 -o2 -s1+s -d3+s -a1
+-n www.google.com -Qr -f-1 -t5 -q1+sm -d1+sh -a1

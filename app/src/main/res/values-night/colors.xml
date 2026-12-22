@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_color">#0B1238</color>
+    <color name="green_active">#1F9E76</color>
+    <color name="shadow_bg">#04070D</color>
+    <color name="shadow_bg_navy">#0B1238</color>
+    <color name="shadow_surface">#0E1430</color>
+    <color name="shadow_surface_high">#141C3E</color>
+    <color name="shadow_stroke">#26305A</color>
+    <color name="shadow_cyan">#5CE0FF</color>
+    <color name="shadow_violet">#8F7CFF</color>
+    <color name="shadow_text">#E6ECFF</color>
+    <color name="shadow_text_dim">#9AA8C7</color>
+    <color name="shadow_success">#1F9E76</color>
+    <color name="shadow_danger">#FF5A6E</color>
+    <color name="shadow_card_off">#1B2452</color>
+    <color name="shadow_card_tunnel">#231E52</color>
+</resources>
