@@ -24,11 +24,12 @@ object HostProfiles {
     const val OPENCODE_PRESET_HOSTS = "opentunnel.xyz opencode.ai rune.ai iroh.link"
 
     /**
-     * Одна группа для профиля OpenCode Android: fake TLS с подменным SNI и
-     * split/disorder. Не содержит -A, поэтому валидна для host-профиля.
+     * Одна группа для профиля OpenCode Android: split/disorder без fake-пакета.
+     * Fake TLS с TTL 6 для близкого сервера OpenTunnel (168.220.93.252) мог
+     * доходить до сервера и ломать рукопожатие (SSLHandshakeException).
      */
     const val OPENCODE_PRESET_COMMAND =
-        "-Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 -t6 -r1+sl -d1 -d0+sl --disorder-ttl 2"
+        "-Kt -r1+sl -d1 -d0+sl --disorder-ttl 2"
 
     /**
      * Добавляет готовый профиль под OpenCode Android. Возвращает false, если
