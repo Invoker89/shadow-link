@@ -44,7 +44,7 @@ class TestService : Service() {
         private const val RESULTS_FILE = "proxy_test_results.json"
         private const val NOTIFICATION_ID = 4
         private const val PREF_AUTO_APPLY = "byedpi_proxytest_autoapply"
-        private const val AUTO_TARGETS_ASSET = "proxytest_targets.sites"
+        private const val AUTO_TARGETS_ASSET = "auto_targets.sites"
         private const val EXTRA_STRATEGIES_ASSET = "proxytest_strategies_extra.list"
         private const val LEGACY_STRATEGIES_ASSET = "proxytest_strategies_legacy.list"
         private const val ZAPRET2_STRATEGIES_ASSET = "zapret2_strategies.list"
@@ -1128,7 +1128,7 @@ class TestService : Service() {
                 prefs.getStringNotNull("byedpi_proxytest_commands", "")
             } else {
                 // Наборы выбираются галочками в настройках «Подбора»:
-                // Zapret2, Основной, Резерв, OpenCode (любая комбинация).
+                // Zapret2, Основной, Резерв (любая комбинация).
                 val selectedPacks = StrategyPacks.selected(prefs)
                 val parts = StrategyPacks.assetNames(selectedPacks).map(::readAssetText)
                 parts.joinToString("\n").ifBlank {

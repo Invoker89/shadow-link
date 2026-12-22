@@ -5,7 +5,7 @@ import androidx.core.content.edit
 
 /**
  * Наборы стратегий для «Подбора». Пользователь выбирает любую комбинацию
- * галочками: Zapret2, Основной, Резерв, OpenCode.
+ * галочками: Zapret2, Основной, Резерв.
  */
 object StrategyPacks {
     const val PREF_KEYS = "byedpi_proxytest_packs"
@@ -14,9 +14,8 @@ object StrategyPacks {
     const val ZAPRET2 = "zapret2"
     const val BASE = "base"
     const val RESERVE = "reserve"
-    const val OPENCODE = "opencode"
 
-    val ALL = listOf(ZAPRET2, BASE, RESERVE, OPENCODE)
+    val ALL = listOf(ZAPRET2, BASE, RESERVE)
 
     /** Возвращает выбранные наборы; при первом запуске мигрирует старую одиночную настройку. */
     fun selected(prefs: SharedPreferences): Set<String> {
@@ -29,7 +28,6 @@ object StrategyPacks {
         val migrated = when (legacy) {
             ZAPRET2 -> setOf(ZAPRET2)
             RESERVE -> setOf(RESERVE)
-            OPENCODE -> setOf(OPENCODE)
             "all" -> setOf(ZAPRET2, BASE, RESERVE)
             else -> setOf(BASE)
         }
@@ -42,7 +40,7 @@ object StrategyPacks {
         prefs.edit().putStringSet(PREF_KEYS, valid).apply()
     }
 
-    /** Ассеты стратегий в порядке показа: Zapret2 → Основной → Резерв → OpenCode. */
+    /** Ассеты стратегий в порядке показа: Zapret2 → Основной → Резерв. */
     fun assetNames(values: Set<String>): List<String> {
         val assets = ArrayList<String>()
         if (ZAPRET2 in values) assets.add("zapret2_strategies.list")
@@ -51,7 +49,6 @@ object StrategyPacks {
             assets.add("proxytest_strategies_extra.list")
             assets.add("proxytest_strategies_legacy.list")
         }
-        if (OPENCODE in values) assets.add("opencode_strategies.list")
         return assets
     }
 }

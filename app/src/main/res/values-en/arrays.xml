@@ -33,12 +33,10 @@
         <item>Zapret2</item>
         <item>Main</item>
         <item>Reserve</item>
-        <item>OpenCode</item>
     </string-array>
     <string-array name="proxytest_pack_values">
         <item>zapret2</item>
         <item>base</item>
         <item>reserve</item>
-        <item>opencode</item>
     </string-array>
 </resources>

@@ -1,6 +1,0 @@
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 -t6 -r1+sl -d1 -d0+sl --disorder-ttl 2
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_google3} -f-1 -t6 -r1+sl -d1 -d0+sl --disorder-ttl 2
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr -l {blob:tls_4pda} -f-1 -t5 -d1 -d0+sl --disorder-ttl 2
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -r1+sl -d1 -d0+sl --disorder-ttl 2
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -d1 -s3+s -r1+sl --autottl 2:3-12 -t6
--T1.5:16384 -W0.8:2:16384 -Kq --drop-quic -An -Kt -n www.google.com -Qr,d -l {blob:tls_google} -f-1 --autottl 2:3-12 -t6 -r1+sl -s0+sl

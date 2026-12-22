@@ -129,12 +129,10 @@
         <item>Zapret2</item>
         <item>Основной</item>
         <item>Резерв</item>
-        <item>OpenCode</item>
     </string-array>
     <string-array name="proxytest_pack_values">
         <item>zapret2</item>
         <item>base</item>
         <item>reserve</item>
-        <item>opencode</item>
     </string-array>
 </resources>

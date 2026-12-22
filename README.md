@@ -19,7 +19,8 @@ Shadow Link основан на двух открытых проектах:
 ### DPI · Shadow
 
 - VPN (TUN + локальный DoH) и локальный SOCKS-прокси.
-- Наборы стратегий **Zapret2**, **Основной**, **Резерв**, **OpenCode**; в «Подборе» выбираются галочками в любой комбинации (кнопка ОК применяет выбор). Поддерживаются `{blob:...}` и `{sni}` и пользовательские команды.
+- Наборы стратегий **Zapret2**, **Основной**, **Резерв**; в «Подборе» выбираются галочками в любой комбинации (кнопка ОК применяет выбор). Поддерживаются `{blob:...}` и `{sni}` и пользовательские команды.
+- **Списки доменов:** Cloudflare, Discord, General, Googlevideo, Instagram, OpenCode (`opencode.ai`, `models.opencode.ai`, `opentunnel.xyz`, `rune.ai`, `agentlabs.cc`), Social, Telegram, WhatsApp, YouTube.
 - **Профили по доменам:** отдельная стратегия для выбранных хостов; есть пресет **OpenCode Android** (`opentunnel.xyz`, `opencode.ai`, `rune.ai`, `iroh.link`).
 - **«Подбор стратегий»:** полная HTTPS-проверка сайтов, Blockcheck2-классификация сети, проверка реальной Range-загрузки видео с `googlevideo`, учёт `youtubei.googleapis.com` (API приложения YouTube), перепроверка лучших кандидатов и доводка стратегии.
 - **DoH в VPN:** Cloudflare, Google, Quad9, AdGuard или свой URL; режим «Авто» выбирает провайдера по задержке до GGC.
