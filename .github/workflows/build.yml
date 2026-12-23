@@ -1,4 +1,4 @@
-﻿name: Build Shadow Link APK
+﻿name: Build Shadow Link APK & Windows
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     steps:
@@ -83,15 +83,105 @@ jobs:
           done
           ls -la dist
 
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dist
+          path: dist/*.apk
+          if-no-files-found: error
+
+  windows:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Set up MSYS2 (MinGW-w64 gcc)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: Build ciadpi.exe (Windows engine)
+        shell: msys2 {0}
+        run: |
+          mkdir -p windows/engine
+          gcc -O2 -std=gnu99 -D_DEFAULT_SOURCE -D_WIN32_WINNT=0x0601 \
+            -Iapp/src/main/cpp/byedpi \
+            app/src/main/cpp/byedpi/main.c \
+            app/src/main/cpp/byedpi/proxy.c \
+            app/src/main/cpp/byedpi/conev.c \
+            app/src/main/cpp/byedpi/desync.c \
+            app/src/main/cpp/byedpi/extend.c \
+            app/src/main/cpp/byedpi/mpool.c \
+            app/src/main/cpp/byedpi/packets.c \
+            app/src/main/cpp/byedpi/dpi_log.c \
+            app/src/main/cpp/byedpi/autottl.c \
+            app/src/main/cpp/byedpi/win_service.c \
+            -o windows/engine/ciadpi.exe \
+            -lws2_32 -lmswsock
+          ./windows/engine/ciadpi.exe --version
+
+      - name: Publish Windows app
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path 'windows\ShadowLink.Windows\ShadowLink.Windows.csproj' -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
+          "WINVER=$ver" >> $env:GITHUB_ENV
+          dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false -o dist\windows\app --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path dist\windows\app\engine | Out-Null
+          Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe -Force
+          Compress-Archive -Path 'dist\windows\app\*' -DestinationPath "dist\shadow-link-$ver-windows-x64.zip" -Force
+          Get-ChildItem dist | Select-Object Name, Length
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [ android, windows ]
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (version info)
+        uses: actions/checkout@v4
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-dist
+          path: dist
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-dist
+          path: dist
+
       - name: Publish ordered release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -n1)
           TAG="v${VER}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             TAG="${TAG}-b${GITHUB_RUN_NUMBER}"
           fi
-          gh release create "$TAG" dist/*.apk \
+          ls -la dist
+          gh release create "$TAG" dist/*.apk dist/*.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Shadow Link v${VER} (build #${GITHUB_RUN_NUMBER}, versionCode ${CODE})" \

@@ -1,11 +1,11 @@
 # Shadow Link
 
-Android-приложение с двумя независимыми режимами:
+Приложение для Android и Windows с двумя независимыми режимами:
 
 - **DPI · Shadow** — обход DPI-блокировок на ядре `ciadpi` (`byedpi`): desync-стратегии fake/split/oob, DoH, локальный VPN/прокси, «Подбор стратегий» и логи трафика.
 - **Туннель · Link NET** — туннель для сайтов и сервисов, недоступных по IP: VLESS Reality, VMess, MASQUE, WARP/Opera, DNS-туннели, split tunneling и виртуальный DNS внутри TUN.
 
-Оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране. Дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
+На Android оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране; дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket. Для Windows пока доступен первый этап — **DPI · Shadow** (локальный SOCKS/HTTP-прокси и системный прокси Windows); Link NET для Windows запланирован следующим этапом.
 
 ## Основа проекта
 
@@ -29,6 +29,15 @@ Shadow Link основан на двух открытых проектах:
 - **Watchdog:** мелкие зависшие `googlevideo`-соединения (<64 КБ) закрываются после 10 с простоя; уже отдавшие данные потоки (>=64 КБ) не обрываются по таймауту.
 - **TG WS:** локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
 
+### DPI · Shadow для Windows (0.1.0)
+
+- Отдельное приложение `ShadowLink.exe` (WinForms, .NET 8, self-contained) в папке `windows/`: запуск/остановка `ciadpi.exe`, выбор стратегии из наборов **Zapret2 / Основной / Резерв / DreddTV**, редактирование команды, подстановка `{blob:...}`, `{sni}` и путей к blob-файлам.
+- Локальный **SOCKS5-прокси** (`ciadpi.exe`) + встроенный **HTTP-прокси** (CONNECT и обычный HTTP → SOCKS5); кнопка включает **системный прокси Windows** и восстанавливает прежние настройки при остановке/закрытии.
+- **DoH host-map** (Cloudflare/Google/Quad9, с фолбэком на системный DNS) для выбранных списков доменов; несколько IP на хост перебираются по кругу.
+- **«Подбор стратегий»** на Windows: проверка YouTube, InnerTube API (`youtubei.googleapis.com`), Range-загрузки видео с `googlevideo`, динамическое обнаружение GGC-узла через `redirector.googlevideo.com/report_mapping` и добавление его IP в host-map; лучшую/выбранную стратегию можно применить одной кнопкой.
+- **Логи:** журнал приложения и `%LOCALAPPDATA%\ShadowLink\logs\dpi-traffic.log` с обновлением в реальном времени.
+- Ограничение этапа: системный прокси охватывает браузеры и приложения, использующие настройки прокси Windows; приложения, работающие напрямую через TUN/VPN, требуют следующего этапа (TUN/WinDivert) или ручного указания SOCKS `127.0.0.1:1080`.
+
 ### Туннель · Link NET
 
 - VLESS Reality, VMess, MASQUE, WARP, Opera, DNS-туннели; переключение и автоподбор узлов.
@@ -38,9 +47,9 @@ Shadow Link основан на двух открытых проектах:
 
 ## Сборка
 
-Каждый пуш в `main` собирается GitHub Actions и публикует подписанный release APK (`v<версия>`). Коммит с `[skip ci]` сборку пропускает.
+Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.0-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
 
-Локально:
+Локально Android:
 
 ```bash
 git clone https://github.com/Invoker89/shadow-link.git
@@ -50,12 +59,31 @@ cd shadow-link
 
 Требования: JDK 17, Android SDK (compileSdk 36, NDK 27.0.12077973). Для подписи release нужны `KEYSTORE_FILE/PASSWORD/ALIAS` в `local.properties` или CI-секреты. Готовые `.so` TG WS лежат в `app/src/main/tglibs/`; модуль `linknet` использует Go-ядро из `linknet/libs/nova-core-api.jar` и нативные библиотеки из `linknet/src/main/jniLibs/`.
 
+Локально Windows (PowerShell + .NET 8 SDK + MinGW-w64 gcc):
+
+```powershell
+# 1. Собрать ciadpi.exe из тех же C-исходников ядра, что и на Android
+gcc -O2 -std=gnu99 -D_DEFAULT_SOURCE -D_WIN32_WINNT=0x0601 -Iapp\src\main\cpp\byedpi `
+  app\src\main\cpp\byedpi\main.c app\src\main\cpp\byedpi\proxy.c app\src\main\cpp\byedpi\conev.c `
+  app\src\main\cpp\byedpi\desync.c app\src\main\cpp\byedpi\extend.c app\src\main\cpp\byedpi\mpool.c `
+  app\src\main\cpp\byedpi\packets.c app\src\main\cpp\byedpi\dpi_log.c app\src\main\cpp\byedpi\autottl.c `
+  app\src\main\cpp\byedpi\win_service.c -o windows\engine\ciadpi.exe -lws2_32 -lmswsock
+
+# 2. Опубликовать Windows-приложение (assets подтягиваются из app/src/main/assets)
+dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -r win-x64 `
+  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -o dist\windows\app
+Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe
+Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.0-windows-x64.zip
+```
+
 ## Структура
 
 - `app/` — Android-приложение (Kotlin + C/C++ ядро `byedpi`/ciadpi и `hev-socks5-tunnel`).
+- `windows/` — Windows-приложение DPI · Shadow (C# WinForms .NET 8); движок `ciadpi.exe` собирается из `app/src/main/cpp/byedpi/`.
 - `linknet/` — туннельный модуль Link NET (`com.shadow.linknet`).
 - `third-party/tg-ws-proxy-rs/` — Rust-ядро TG WS.
-- `third-party/licenses/` — текст лицензии Flowseal (MIT).
+- `third-party/licenses/` — лицензии сторонних компонентов (включая MIT для DreddZapretTV).
 - `NOTICE`, `LICENSE` — лицензии и уведомления.
 
 ## Лицензия и благодарности

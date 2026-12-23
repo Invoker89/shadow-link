@@ -1,0 +1,1222 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ShadowLink.Windows;
+
+internal sealed class MainForm : Form
+{
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
+    private const float BaseDpi = 96f;
+    private readonly AppSettings _settings;
+    private readonly CiadpiEngine _engine = new();
+    private HttpBridge? _bridge;
+    private CancellationTokenSource? _operationCts;
+    private CancellationTokenSource? _podborCts;
+    private bool _running;
+    private bool _loadingUi;
+    private float _uiScale = 1f;
+    private readonly List<Action> _layoutActions = new();
+    private System.Windows.Forms.Timer? _dpiLogTimer;
+    private string _lastDpiLogText = "";
+    private readonly List<PodborResult> _podborResults = new();
+    private StrategyEntry? _selectedEntry;
+
+    private TabControl _tabs = null!;
+
+    // DPI tab
+    private NumericUpDown _numSocksPort = null!;
+    private NumericUpDown _numHttpPort = null!;
+    private CheckBox _chkSystemProxy = null!;
+    private CheckBox _chkDoh = null!;
+    private Button _btnStart = null!;
+    private Button _btnStop = null!;
+    private Button _btnOpenYoutube = null!;
+    private Label _lblEngineStatus = null!;
+    private CheckedListBox _clSiteLists = null!;
+    private readonly Dictionary<string, CheckBox> _packChecks = new();
+    private ListView _lvStrategies = null!;
+    private TextBox _txtSni = null!;
+    private TextBox _txtCommand = null!;
+    private Button _btnUseCommand = null!;
+    private Button _btnResetCommand = null!;
+    private RichTextBox _txtLog = null!;
+    private RichTextBox _txtDpiLog = null!;
+    private TabControl _logTabs = null!;
+
+    // Podbor tab
+    private readonly Dictionary<string, CheckBox> _podborChecks = new();
+    private CheckBox _chkPodborGgc = null!;
+    private Button _btnPodborStart = null!;
+    private Button _btnPodborStop = null!;
+    private Button _btnPodborApplyBest = null!;
+    private Button _btnPodborApplySelected = null!;
+    private ProgressBar _podborProgress = null!;
+    private Label _lblPodborStatus = null!;
+    private DataGridView _gridPodbor = null!;
+
+    public MainForm()
+    {
+        AppPaths.EnsureDirectories();
+        _settings = AppSettings.Load();
+        AutoScaleMode = AutoScaleMode.None;
+        Text = "Shadow Link · DPI для Windows";
+        Font = new Font("Segoe UI", 9.5f);
+        ClientSize = new Size(1180, 700);
+        MinimumSize = new Size(940, 600);
+        StartPosition = FormStartPosition.CenterScreen;
+        Icon = SystemIcons.Shield;
+        BackColor = Color.FromArgb(246, 247, 250);
+
+        _uiScale = DetectUiScale();
+        BuildUi();
+        if (_uiScale > 1.01f || _uiScale < 0.99f)
+            ApplyScale(this, _uiScale);
+        foreach (var action in _layoutActions) action();
+        PerformLayout();
+        LoadSettingsIntoUi();
+        _engine.Output += line => AppendLog("[ciadpi] " + line);
+
+        TryRestoreProxyAfterCrash();
+
+        _dpiLogTimer = new System.Windows.Forms.Timer { Interval = 1200 };
+        _dpiLogTimer.Tick += (_, _) => RefreshDpiLog(force: false);
+        _dpiLogTimer.Start();
+
+        FormClosing += MainForm_FormClosing;
+        Shown += (_, _) =>
+        {
+            RefreshDpiLog(force: true);
+            AppendLog("Shadow Link для Windows запущен. Выберите стратегию и нажмите «Запустить».");
+            AppendLog($"Движок: {AppPaths.EnginePath}");
+        };
+    }
+
+    private static float DetectUiScale()
+    {
+        try
+        {
+            uint dpi = GetDpiForSystem();
+            if (dpi >= 96 && dpi <= 480) return dpi / BaseDpi;
+        }
+        catch { }
+        try
+        {
+            using var g = Graphics.FromHwnd(IntPtr.Zero);
+            if (g.DpiX >= 96) return g.DpiX / BaseDpi;
+        }
+        catch { }
+        return 1f;
+    }
+
+    /// <summary>
+    /// Ручное масштабирование интерфейса от 96 DPI. WinForms AutoScale + Anchor внутри
+    /// вложенных GroupBox в рантайме даёт двойные дельты, поэтому размеры и отступы
+    /// всех контролов умножаются один раз до первой раскладки.
+    /// </summary>
+    private static void ApplyScale(Control control, float scale)
+    {
+        control.SuspendLayout();
+        try
+        {
+            if (control is Form form)
+            {
+                form.ClientSize = ScaleSize(form.ClientSize, scale);
+                form.MinimumSize = ScaleSize(form.MinimumSize, scale);
+            }
+            else
+            {
+                control.Location = ScalePoint(control.Location, scale);
+                control.Size = ScaleSize(control.Size, scale);
+                control.MinimumSize = ScaleSize(control.MinimumSize, scale);
+            }
+            control.Padding = ScalePadding(control.Padding, scale);
+            control.Margin = ScalePadding(control.Margin, scale);
+
+            switch (control)
+            {
+                case TableLayoutPanel tlp:
+                    foreach (RowStyle row in tlp.RowStyles)
+                    {
+                        if (row.SizeType == SizeType.Absolute)
+                            row.Height = Math.Max(1, row.Height * scale);
+                    }
+                    foreach (ColumnStyle col in tlp.ColumnStyles)
+                    {
+                        if (col.SizeType == SizeType.Absolute)
+                            col.Width = Math.Max(1, col.Width * scale);
+                    }
+                    break;
+                case ListView lv:
+                    foreach (ColumnHeader ch in lv.Columns)
+                    {
+                        if (ch.Width > 0) ch.Width = (int)Math.Round(ch.Width * scale);
+                    }
+                    break;
+                case DataGridView dgv:
+                    dgv.ColumnHeadersHeight = (int)Math.Round(dgv.ColumnHeadersHeight * scale);
+                    dgv.RowTemplate.Height = (int)Math.Round(dgv.RowTemplate.Height * scale);
+                    foreach (DataGridViewColumn col in dgv.Columns)
+                    {
+                        if (col.AutoSizeMode == DataGridViewAutoSizeColumnMode.None && col.Width > 0)
+                            col.Width = (int)Math.Round(col.Width * scale);
+                    }
+                    break;
+            }
+
+            foreach (Control child in control.Controls)
+                ApplyScale(child, scale);
+        }
+        finally
+        {
+            control.ResumeLayout(false);
+        }
+    }
+
+    private static Point ScalePoint(Point p, float s) => new((int)Math.Round(p.X * s), (int)Math.Round(p.Y * s));
+
+    private static Size ScaleSize(Size z, float s) =>
+        z.IsEmpty ? z : new Size((int)Math.Round(z.Width * s), (int)Math.Round(z.Height * s));
+
+    private static Padding ScalePadding(Padding p, float s) => new(
+        (int)Math.Round(p.Left * s), (int)Math.Round(p.Top * s),
+        (int)Math.Round(p.Right * s), (int)Math.Round(p.Bottom * s));
+
+    private void BuildUi()
+    {
+        _tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 6) };
+        Controls.Add(_tabs);
+        _tabs.TabPages.Add(BuildDpiTab());
+        _tabs.TabPages.Add(BuildPodborTab());
+    }
+
+    // ============================ DPI TAB ============================
+
+    private TabPage BuildDpiTab()
+    {
+        var page = new TabPage("DPI · Shadow") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 512));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var top = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+
+        // --- Движок и запуск ---
+        var grpEngine = new GroupBox
+        {
+            Text = "Движок DPI · локальный прокси",
+            Location = new Point(8, 8),
+            Size = new Size(390, 190),
+        };
+        top.Controls.Add(grpEngine);
+
+        var lblSocks = new Label { Text = "SOCKS:", Location = new Point(12, 29), AutoSize = true };
+        _numSocksPort = new NumericUpDown
+        {
+            Location = new Point(66, 25), Size = new Size(72, 25), Minimum = 1024, Maximum = 65535, Value = 1080,
+        };
+        var lblHttp = new Label { Text = "HTTP:", Location = new Point(156, 29), AutoSize = true };
+        _numHttpPort = new NumericUpDown
+        {
+            Location = new Point(202, 25), Size = new Size(72, 25), Minimum = 1024, Maximum = 65535, Value = 8081,
+        };
+        var lblPortsHint = new Label
+        {
+            Text = "127.0.0.1", Location = new Point(284, 29), AutoSize = true,
+            ForeColor = Color.FromArgb(110, 115, 125),
+        };
+        grpEngine.Controls.AddRange(new Control[] { lblSocks, _numSocksPort, lblHttp, _numHttpPort, lblPortsHint });
+
+        _chkSystemProxy = new CheckBox
+        {
+            Text = "Системный прокси Windows (HTTP → SOCKS)",
+            Location = new Point(12, 57), AutoSize = true, Checked = true,
+        };
+        _chkDoh = new CheckBox
+        {
+            Text = "DoH host-map (Cloudflare/Google/Quad9)",
+            Location = new Point(12, 82), AutoSize = true, Checked = true,
+        };
+        grpEngine.Controls.Add(_chkSystemProxy);
+        grpEngine.Controls.Add(_chkDoh);
+
+        _btnStart = new Button
+        {
+            Text = "▶  Запустить",
+            Location = new Point(12, 115), Size = new Size(126, 34),
+            BackColor = Color.FromArgb(37, 99, 235), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+        };
+        _btnStart.FlatAppearance.BorderSize = 0;
+        _btnStart.Click += async (_, _) => await StartDpiAsync();
+        _btnStop = new Button
+        {
+            Text = "■  Остановить",
+            Location = new Point(144, 115), Size = new Size(106, 34), Enabled = false,
+        };
+        _btnStop.Click += async (_, _) => await StopDpiAsync(userInitiated: true);
+        _btnOpenYoutube = new Button
+        {
+            Text = "YouTube",
+            Location = new Point(256, 115), Size = new Size(122, 34),
+            Tag = "youtube",
+        };
+        new ToolTip().SetToolTip(_btnOpenYoutube, "Открыть YouTube в браузере (через системный прокси)");
+        _btnOpenYoutube.Click += (_, _) => OpenExternal("https://www.youtube.com/");
+        grpEngine.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnOpenYoutube });
+
+        _lblEngineStatus = new Label
+        {
+            Text = "Остановлен",
+            Location = new Point(12, 160), Size = new Size(366, 20),
+            AutoEllipsis = true, ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        grpEngine.Controls.Add(_lblEngineStatus);
+
+        // --- Списки доменов ---
+        var grpSites = new GroupBox
+        {
+            Text = "Списки доменов для host-map",
+            Location = new Point(8, 202),
+            Size = new Size(390, 302),
+        };
+        var lblSites = new Label
+        {
+            Text = "Отмеченные списки идут в DoH → --host-map:",
+            Location = new Point(12, 24), Size = new Size(366, 20),
+        };
+        _clSiteLists = new CheckedListBox
+        {
+            Location = new Point(12, 46), Size = new Size(366, 242),
+            CheckOnClick = true, IntegralHeight = false,
+        };
+        foreach (var info in StrategyPacks.SiteLists)
+            _clSiteLists.Items.Add($"{info.Title} — {info.Description}");
+        grpSites.Controls.Add(lblSites);
+        grpSites.Controls.Add(_clSiteLists);
+        top.Controls.Add(grpSites);
+
+        // --- Стратегии ---
+        var grpStrategy = new GroupBox
+        {
+            Text = "Стратегия",
+            Location = new Point(406, 8),
+            Size = new Size(840, 496),
+        };
+        top.Controls.Add(grpStrategy);
+
+        var lblFilter = new Label { Text = "Наборы (фильтр списка):", Location = new Point(12, 24), AutoSize = true };
+        var flowFilter = new FlowLayoutPanel
+        {
+            Location = new Point(160, 18), Size = new Size(660, 30),
+            WrapContents = false, AutoScroll = false,
+        };
+        foreach (var pack in StrategyPacks.All)
+        {
+            var cb = new CheckBox
+            {
+                Text = StrategyPacks.Titles[pack], Tag = pack, AutoSize = true,
+                Margin = new Padding(2, 3, 16, 3),
+            };
+            cb.CheckedChanged += (_, _) => OnPackFilterChanged();
+            _packChecks[pack] = cb;
+            flowFilter.Controls.Add(cb);
+        }
+        grpStrategy.Controls.Add(lblFilter);
+        grpStrategy.Controls.Add(flowFilter);
+
+        var lblSni = new Label { Text = "SNI для {sni}:", Location = new Point(12, 76), AutoSize = true };
+        _txtSni = new TextBox { Location = new Point(112, 72), Size = new Size(220, 25) };
+        var lblSniHint = new Label
+        {
+            Text = "подставляется в -n {sni}",
+            Location = new Point(342, 76), AutoSize = true, ForeColor = Color.FromArgb(110, 115, 125),
+        };
+        grpStrategy.Controls.AddRange(new Control[] { lblSni, _txtSni, lblSniHint });
+
+        _lvStrategies = new ListView
+        {
+            Location = new Point(12, 104), Size = new Size(816, 214),
+            View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
+            Font = new Font("Segoe UI", 9f),
+        };
+        _lvStrategies.Columns.Add("№", 42);
+        _lvStrategies.Columns.Add("Набор", 88);
+        _lvStrategies.Columns.Add("Команда", 650);
+        _lvStrategies.Resize += (_, _) =>
+        {
+            int w = _lvStrategies.ClientSize.Width - 42 - 88 - 24;
+            if (w > 120) _lvStrategies.Columns[2].Width = w;
+        };
+        _lvStrategies.SelectedIndexChanged += (_, _) =>
+        {
+            if (_lvStrategies.SelectedItems.Count == 0) return;
+            _selectedEntry = _lvStrategies.SelectedItems[0].Tag as StrategyEntry;
+            if (_selectedEntry != null) _txtCommand.Text = _selectedEntry.Command;
+        };
+        grpStrategy.Controls.Add(_lvStrategies);
+
+        var lblCommand = new Label
+        {
+            Text = "Команда выбранной стратегии (можно редактировать; {blob:...} и {sni} поддерживаются):",
+            Location = new Point(12, 324), Size = new Size(600, 20),
+        };
+        _txtCommand = new TextBox
+        {
+            Location = new Point(12, 344), Size = new Size(816, 102),
+            Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false,
+            Font = new Font("Consolas", 9f), AcceptsReturn = true,
+        };
+        _btnUseCommand = new Button
+        {
+            Text = "Применить команду", Location = new Point(12, 454), Size = new Size(150, 32),
+        };
+        _btnUseCommand.Click += (_, _) =>
+        {
+            _settings.SelectedCommand = _txtCommand.Text;
+            _settings.Save();
+            AppendLog("Команда стратегии сохранена.");
+        };
+        _btnResetCommand = new Button
+        {
+            Text = "Вернуть исходную", Location = new Point(170, 454), Size = new Size(150, 32),
+        };
+        _btnResetCommand.Click += (_, _) =>
+        {
+            if (_selectedEntry != null) _txtCommand.Text = _selectedEntry.Command;
+        };
+        grpStrategy.Controls.AddRange(new Control[] { lblCommand, _txtCommand, _btnUseCommand, _btnResetCommand });
+
+        // --- Логи ---
+        _logTabs = new TabControl { Dock = DockStyle.Fill };
+        _logTabs.TabPages.Add(CreateLogPage("Журнал", out _txtLog, includeEngineHelp: true));
+        _logTabs.TabPages.Add(CreateLogPage("Логи DPI", out _txtDpiLog, includeEngineHelp: false));
+
+        void LayoutStrategyGroup()
+        {
+            int Sc(int v) => (int)Math.Round(v * _uiScale);
+            int x = Sc(12);
+            int w = Math.Max(Sc(100), grpStrategy.ClientSize.Width - 2 * x);
+            flowFilter.Bounds = new Rectangle(Sc(160), Sc(18), Math.Max(Sc(120), grpStrategy.ClientSize.Width - Sc(160) - x), Sc(30));
+            int btnH = Sc(32);
+            int btnY = grpStrategy.ClientSize.Height - Sc(10) - btnH;
+            int txtH = Sc(102);
+            int txtY = btnY - Sc(8) - txtH;
+            int lblH = Sc(20);
+            int lblY = txtY - Sc(2) - lblH;
+            int listTop = Sc(104);
+            int listH = Math.Max(Sc(40), lblY - Sc(8) - listTop);
+            _lvStrategies.Bounds = new Rectangle(x, listTop, w, listH);
+            lblCommand.Bounds = new Rectangle(x, lblY, w, lblH);
+            _txtCommand.Bounds = new Rectangle(x, txtY, w, txtH);
+            _btnUseCommand.Bounds = new Rectangle(x, btnY, Sc(150), btnH);
+            _btnResetCommand.Bounds = new Rectangle(x + Sc(158), btnY, Sc(150), btnH);
+        }
+
+        void LayoutDpiTop()
+        {
+            int Sc(int v) => (int)Math.Round(v * _uiScale);
+            int pad = Sc(8);
+            int leftW = Sc(390);
+            int topH = top.ClientSize.Height;
+            grpSites.Bounds = new Rectangle(pad, Sc(202), leftW,
+                Math.Max(Sc(150), topH - Sc(202) - pad));
+            _clSiteLists.Bounds = new Rectangle(Sc(12), Sc(46),
+                Math.Max(Sc(100), grpSites.ClientSize.Width - Sc(24)),
+                Math.Max(Sc(60), grpSites.ClientSize.Height - Sc(46) - Sc(12)));
+            int gx = Sc(406);
+            grpStrategy.Bounds = new Rectangle(gx, pad,
+                Math.Max(Sc(420), top.ClientSize.Width - gx - pad),
+                Math.Max(Sc(320), topH - 2 * pad));
+            LayoutStrategyGroup();
+        }
+
+        top.Layout += (_, _) => LayoutDpiTop();
+        _layoutActions.Add(LayoutDpiTop);
+
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_logTabs, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    private TabPage CreateLogPage(string title, out RichTextBox box, bool includeEngineHelp)
+    {
+        var page = new TabPage(title) { BackColor = Color.FromArgb(24, 24, 28), Padding = new Padding(0) };
+        var logBox = new RichTextBox
+        {
+            Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.FromArgb(24, 24, 28),
+            ForeColor = Color.FromArgb(225, 228, 235), Font = new Font("Consolas", 9f),
+            BorderStyle = BorderStyle.None, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
+            DetectUrls = false,
+        };
+        box = logBox;
+        var bar = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.FromArgb(238, 240, 245) };
+        var flow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
+            Padding = new Padding(4, 3, 4, 3), BackColor = Color.Transparent,
+        };
+        bar.Controls.Add(flow);
+
+        Button MakeButton(string text, Action onClick)
+        {
+            var b = new Button { Text = text, AutoSize = true, Height = 26, FlatStyle = FlatStyle.System, Margin = new Padding(2, 2, 4, 2) };
+            b.Click += (_, _) => onClick();
+            return b;
+        }
+
+        if (includeEngineHelp)
+        {
+            flow.Controls.Add(MakeButton("Очистить", () => logBox.Clear()));
+            flow.Controls.Add(MakeButton("Копировать", () => CopyText(logBox)));
+            flow.Controls.Add(MakeButton("Открыть папку логов", () =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", AppPaths.LogsDir) { UseShellExecute = true }); } catch { }
+            }));
+        }
+        else
+        {
+            flow.Controls.Add(MakeButton("Обновить", () => RefreshDpiLog(force: true)));
+            flow.Controls.Add(MakeButton("Копировать", () => CopyText(logBox)));
+            flow.Controls.Add(MakeButton("Открыть dpi-traffic.log", () => OpenExternal(AppPaths.DpiLogPath)));
+        }
+        page.Controls.Add(logBox);
+        page.Controls.Add(bar);
+        return page;
+    }
+
+    // ============================ PODBOR TAB ============================
+
+    private TabPage BuildPodborTab()
+    {
+        var page = new TabPage("Подбор стратегий") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var top = new GroupBox
+        {
+            Text = "Подбор рабочей стратегии (YouTube, InnerTube API, видео Range, GGC-узел)",
+            Dock = DockStyle.Fill, Padding = new Padding(8),
+        };
+        var lblPacks = new Label { Text = "Наборы:", Location = new Point(12, 26), AutoSize = true };
+        var flowPacks = new FlowLayoutPanel
+        {
+            Location = new Point(76, 20), Size = new Size(430, 30), WrapContents = false, AutoScroll = false,
+        };
+        foreach (var pack in StrategyPacks.All)
+        {
+            var cb = new CheckBox
+            {
+                Text = StrategyPacks.Titles[pack], Tag = pack, AutoSize = true,
+                Margin = new Padding(2, 3, 16, 3),
+            };
+            cb.CheckedChanged += (_, _) => { if (!_loadingUi) CollectSettingsFromUi(); };
+            _podborChecks[pack] = cb;
+            flowPacks.Controls.Add(cb);
+        }
+        top.Controls.Add(lblPacks);
+        top.Controls.Add(flowPacks);
+
+        _chkPodborGgc = new CheckBox
+        {
+            Text = "Динамически находить GGC-узел (redirector.googlevideo.com/report_mapping) и проверять его доступность",
+            Location = new Point(12, 56), AutoSize = true, Checked = true,
+        };
+        top.Controls.Add(_chkPodborGgc);
+
+        _btnPodborStart = new Button
+        {
+            Text = "▶  Запустить подбор", Location = new Point(12, 92), Size = new Size(156, 34),
+            BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+        };
+        _btnPodborStart.FlatAppearance.BorderSize = 0;
+        _btnPodborStart.Click += async (_, _) => await StartPodborAsync();
+        _btnPodborStop = new Button
+        {
+            Text = "■  Остановить", Location = new Point(176, 92), Size = new Size(110, 34), Enabled = false,
+        };
+        _btnPodborStop.Click += (_, _) => _podborCts?.Cancel();
+        _btnPodborApplyBest = new Button
+        {
+            Text = "Применить лучшую", Location = new Point(294, 92), Size = new Size(160, 34), Enabled = false,
+        };
+        _btnPodborApplyBest.Click += (_, _) =>
+        {
+            if (_podborResults.Count == 0) return;
+            var best = _podborResults.OrderByDescending(r => r.Score).ThenByDescending(r => r.VideoKbps).First();
+            ApplyPodborResult(best);
+        };
+        _btnPodborApplySelected = new Button
+        {
+            Text = "Применить выбранную", Location = new Point(462, 92), Size = new Size(172, 34), Enabled = false,
+        };
+        _btnPodborApplySelected.Click += (_, _) =>
+        {
+            if (_gridPodbor.SelectedRows.Count == 0)
+            {
+                MessageBox.Show(this, "Выберите строку в таблице результатов.", "Shadow Link",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (_gridPodbor.SelectedRows[0].Tag is PodborResult r) ApplyPodborResult(r);
+        };
+        top.Controls.AddRange(new Control[] { _btnPodborStart, _btnPodborStop, _btnPodborApplyBest, _btnPodborApplySelected });
+
+        _lblPodborStatus = new Label
+        {
+            Text = "Готов к запуску", Location = new Point(652, 70), Size = new Size(420, 22),
+            AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
+        };
+        _podborProgress = new ProgressBar
+        {
+            Location = new Point(652, 96), Size = new Size(420, 24),
+        };
+        top.Controls.Add(_lblPodborStatus);
+        top.Controls.Add(_podborProgress);
+
+        void LayoutPodborTop()
+        {
+            int Sc(int v) => (int)Math.Round(v * _uiScale);
+            int x = Math.Max(Sc(12), top.ClientSize.Width - Sc(8) - Sc(420));
+            _lblPodborStatus.Bounds = new Rectangle(x, Sc(70), Sc(420), Sc(22));
+            _podborProgress.Bounds = new Rectangle(x, Sc(96), Sc(420), Sc(24));
+        }
+        top.Layout += (_, _) => LayoutPodborTop();
+        _layoutActions.Add(LayoutPodborTop);
+
+        _gridPodbor = new DataGridView
+        {
+            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            AllowUserToResizeRows = false, RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            MultiSelect = false, BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle,
+            AutoGenerateColumns = false, EnableHeadersVisualStyles = false,
+            ColumnHeadersHeight = 42, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            RowTemplate = { Height = 24 },
+            Font = new Font("Segoe UI", 9f),
+        };
+        _gridPodbor.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 238, 245);
+        _gridPodbor.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colNum", HeaderText = "№", Width = 44 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colPack", HeaderText = "Набор", Width = 86 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colCmd", HeaderText = "Команда", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 260,
+        });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colApi", HeaderText = "API", Width = 56 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colYt", HeaderText = "YouTube", Width = 92 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSpeed", HeaderText = "Видео КБ/с", Width = 108 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colBytes", HeaderText = "Видео", Width = 86 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colScore", HeaderText = "Оценка", Width = 96 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDetail", HeaderText = "Детали", Width = 300 });
+        foreach (DataGridViewColumn c in _gridPodbor.Columns)
+        {
+            c.SortMode = DataGridViewColumnSortMode.NotSortable;
+        }
+        _gridPodbor.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            if (_gridPodbor.Rows[e.RowIndex].Tag is not PodborResult r) return;
+            var name = _gridPodbor.Columns[e.ColumnIndex].Name;
+            if (name == "colApi" && r.ApiOk) e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
+            if (name == "colYt" && r.YoutubeOk) e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
+            if (name == "colSpeed" && r.VideoOk)
+            {
+                e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
+                e.CellStyle.Font = new Font(_gridPodbor.Font, FontStyle.Bold);
+            }
+        };
+        _gridPodbor.SelectionChanged += (_, _) => UpdatePodborApplyButtons();
+
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_gridPodbor, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    // ============================ SETTINGS / UI ============================
+
+    private void LoadSettingsIntoUi()
+    {
+        _loadingUi = true;
+        try
+        {
+            _numSocksPort.Value = Math.Clamp(_settings.SocksPort, 1024, 65535);
+            _numHttpPort.Value = Math.Clamp(_settings.HttpPort, 1024, 65535);
+            _chkSystemProxy.Checked = _settings.SystemProxy;
+            _chkDoh.Checked = _settings.UseDoh;
+            _txtSni.Text = _settings.Sni;
+            foreach (var kv in _packChecks) kv.Value.Checked = _settings.SelectedPacks.Contains(kv.Key);
+            foreach (var kv in _podborChecks) kv.Value.Checked = _settings.PodborPacks.Contains(kv.Key);
+            _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
+
+            for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
+            {
+                _clSiteLists.SetItemChecked(i, _settings.SelectedSiteLists.Contains(StrategyPacks.SiteLists[i].Id));
+            }
+        }
+        finally
+        {
+            _loadingUi = false;
+        }
+        RefreshStrategyList(_settings.SelectedCommand);
+    }
+
+    private void CollectSettingsFromUi()
+    {
+        _settings.SocksPort = (int)_numSocksPort.Value;
+        _settings.HttpPort = (int)_numHttpPort.Value;
+        _settings.SystemProxy = _chkSystemProxy.Checked;
+        _settings.UseDoh = _chkDoh.Checked;
+        _settings.Sni = string.IsNullOrWhiteSpace(_txtSni.Text) ? "www.google.com" : _txtSni.Text.Trim();
+        _settings.SelectedPacks = _packChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
+        _settings.PodborPacks = _podborChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
+        _settings.PodborDynamicGgc = _chkPodborGgc.Checked;
+        _settings.SelectedSiteLists = new List<string>();
+        for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
+        {
+            if (_clSiteLists.GetItemChecked(i))
+                _settings.SelectedSiteLists.Add(StrategyPacks.SiteLists[i].Id);
+        }
+        if (_txtCommand != null && !string.IsNullOrWhiteSpace(_txtCommand.Text))
+            _settings.SelectedCommand = _txtCommand.Text;
+    }
+
+    private void OnPackFilterChanged()
+    {
+        if (_loadingUi) return;
+        RefreshStrategyList();
+    }
+
+    private void RefreshStrategyList(string? preferredCommand = null)
+    {
+        if (_lvStrategies == null || _txtCommand == null) return;
+        var txtCommand = _txtCommand;
+        var packs = _packChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
+        var entries = StrategyLibrary.LoadPacks(packs);
+        string keepText = preferredCommand ?? txtCommand.Text;
+        _lvStrategies.BeginUpdate();
+        _lvStrategies.Items.Clear();
+        _selectedEntry = null;
+        foreach (var e in entries)
+        {
+            var item = new ListViewItem(e.DisplayNumber) { Tag = e };
+            item.SubItems.Add(e.PackTitle);
+            item.SubItems.Add(e.Command);
+            _lvStrategies.Items.Add(item);
+        }
+        _lvStrategies.EndUpdate();
+
+        if (entries.Count == 0)
+        {
+            txtCommand.Text = preferredCommand ?? _settings.SelectedCommand;
+            AppendLog("Фильтр наборов пуст — отметьте хотя бы один набор стратегий.");
+            return;
+        }
+
+        ListViewItem? match = null;
+        if (!string.IsNullOrEmpty(keepText))
+        {
+            foreach (ListViewItem item in _lvStrategies.Items)
+            {
+                if (item.Tag is StrategyEntry e && e.Command == keepText)
+                {
+                    match = item;
+                    break;
+                }
+            }
+        }
+        if (match == null && !string.IsNullOrWhiteSpace(preferredCommand))
+        {
+            // например, после подбора выбрана конкретная стратегия
+            match = _lvStrategies.Items.Cast<ListViewItem>()
+                .FirstOrDefault(i => i.Tag is StrategyEntry e && e.Command == preferredCommand);
+        }
+        if (match == null && preferredCommand == null && !string.IsNullOrWhiteSpace(keepText))
+        {
+            txtCommand.Text = keepText;
+            return;
+        }
+        if (match == null) match = _lvStrategies.Items[0];
+        match.Selected = true;
+        match.EnsureVisible();
+        _lvStrategies.Select();
+        _selectedEntry = match.Tag as StrategyEntry;
+        txtCommand.Text = _selectedEntry?.Command ?? keepText;
+    }
+
+    // ============================ START / STOP DPI ============================
+
+    private bool ValidatePorts(out int socksPort, out int httpPort)
+    {
+        socksPort = (int)_numSocksPort.Value;
+        httpPort = (int)_numHttpPort.Value;
+        if (socksPort == httpPort)
+        {
+            MessageBox.Show(this, "SOCKS-порт и HTTP-порт должны различаться.", "Shadow Link",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+        return true;
+    }
+
+    private List<string> GetSelectedHosts()
+    {
+        var hosts = new List<string>();
+        for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
+        {
+            if (!_clSiteLists.GetItemChecked(i)) continue;
+            hosts.AddRange(StrategyLibrary.LoadSiteList(StrategyPacks.SiteLists[i].Id));
+        }
+        hosts.Add("redirector.googlevideo.com");
+        return hosts.Select(StrategyLibrary.ExtractSiteHost)
+            .Where(h => h.Length > 0 && !DohResolver.IsIpLiteral(h))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private async Task StartDpiAsync()
+    {
+        if (_running) return;
+        if (!ValidatePorts(out int socksPort, out int httpPort)) return;
+        if (string.IsNullOrWhiteSpace(_txtCommand.Text))
+        {
+            MessageBox.Show(this, "Выберите стратегию или введите команду.", "Shadow Link",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        CollectSettingsFromUi();
+        _settings.Save();
+
+        _btnStart.Enabled = false;
+        _operationCts?.Dispose();
+        _operationCts = new CancellationTokenSource();
+        var ct = _operationCts.Token;
+        try
+        {
+            SetEngineControlsEnabled(false);
+            _lblEngineStatus.Text = "Подготовка…";
+
+            string? hostMapPath = null;
+            if (_chkDoh.Checked)
+            {
+                var hosts = GetSelectedHosts();
+                if (hosts.Count > 0)
+                {
+                    AppendLog($"DoH: резолвлю {hosts.Count} доменов…");
+                    _lblEngineStatus.Text = $"DoH-резолв доменов (0/{hosts.Count})…";
+                    var progress = new Progress<(int done, int total)>(p =>
+                    {
+                        if (!IsDisposed) _lblEngineStatus.Text = $"DoH-резолв доменов ({p.done}/{p.total})…";
+                    });
+                    var (resolved, total) = await DohResolver.BuildHostMapAsync(
+                        hosts, AppPaths.HostMapPath, progress, null, true, ct);
+                    AppendLog($"DoH: resolved {resolved}/{total} хостов.");
+                    if (resolved > 0) hostMapPath = AppPaths.HostMapPath;
+                }
+            }
+
+            var expanded = StrategyLibrary.ExpandCommand(_txtCommand.Text, _settings.Sni);
+            var args = StrategyLibrary.BuildEngineArgs(expanded, "127.0.0.1", socksPort, hostMapPath, addDebug: false);
+            AppendLog("Запуск: ciadpi.exe " + string.Join(" ", args.Select(a => a.Any(char.IsWhiteSpace) ? "\"" + a + "\"" : a)));
+            _lblEngineStatus.Text = "Запуск движка…";
+            await _engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, AppPaths.DpiLogPath, socksPort, 8000, ct);
+
+            _bridge = new HttpBridge(httpPort, socksPort);
+            try
+            {
+                _bridge.Start();
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"Не удалось открыть HTTP-порт 127.0.0.1:{httpPort}: {ex.Message}", ex);
+            }
+
+            if (_chkSystemProxy.Checked)
+            {
+                var cur = SystemProxy.Capture();
+                _settings.SavedProxyEnabled = cur.Enabled;
+                _settings.SavedProxyServer = cur.Server;
+                _settings.SavedProxyOverride = cur.Override;
+                _settings.AppliedProxyServer = $"127.0.0.1:{httpPort}";
+                _settings.CrashRestorePending = true;
+                _settings.Save();
+                try
+                {
+                    SystemProxy.Enable("127.0.0.1", httpPort);
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("Системный прокси не включён: " + ex.Message);
+                }
+            }
+
+            _running = true;
+            _lblEngineStatus.Text = $"Работает · SOCKS 127.0.0.1:{socksPort} · HTTP 127.0.0.1:{httpPort}" +
+                                    (_chkSystemProxy.Checked ? " · системный прокси вкл." : "");
+            _lblEngineStatus.ForeColor = Color.FromArgb(21, 128, 61);
+            AppendLog($"DPI запущен: SOCKS 127.0.0.1:{socksPort}, HTTP 127.0.0.1:{httpPort}" +
+                      (_chkSystemProxy.Checked ? ", системный прокси Windows включён." : "."));
+            RefreshDpiLog(force: true);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Запуск отменён.");
+            await StopDpiAsync(userInitiated: false);
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Ошибка запуска: " + ex.Message);
+            await StopDpiAsync(userInitiated: false);
+            _lblEngineStatus.Text = "Ошибка запуска";
+            _lblEngineStatus.ForeColor = Color.FromArgb(185, 28, 28);
+            MessageBox.Show(this, ex.Message, "Не удалось запустить DPI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!_running)
+            {
+                _btnStart.Enabled = true;
+                SetEngineControlsEnabled(true);
+            }
+            else
+            {
+                _btnStart.Enabled = false;
+                _btnStop.Enabled = true;
+            }
+        }
+    }
+
+    private async Task StopDpiAsync(bool userInitiated)
+    {
+        if (!_running && _bridge == null && !_engine.IsRunning && !_settings.CrashRestorePending)
+        {
+            SetEngineControlsEnabled(true);
+            _btnStart.Enabled = true;
+            _btnStop.Enabled = false;
+            return;
+        }
+        try { _operationCts?.Cancel(); } catch { }
+        _btnStop.Enabled = false;
+        if (_bridge != null)
+        {
+            var b = _bridge;
+            _bridge = null;
+            try { await b.DisposeAsync(); } catch { }
+        }
+        _engine.Stop();
+        RestoreProxyIfNeeded();
+        bool wasRunning = _running;
+        _running = false;
+        _lblEngineStatus.Text = "Остановлен";
+        _lblEngineStatus.ForeColor = Color.FromArgb(90, 96, 108);
+        SetEngineControlsEnabled(true);
+        _btnStart.Enabled = true;
+        _btnStop.Enabled = false;
+        if (wasRunning || userInitiated)
+        {
+            AppendLog("DPI остановлен.");
+        }
+        RefreshDpiLog(force: true);
+    }
+
+    private void RestoreProxyIfNeeded()
+    {
+        if (!_settings.CrashRestorePending) return;
+        try
+        {
+            SystemProxy.Restore(new SystemProxyState(
+                _settings.SavedProxyEnabled, _settings.SavedProxyServer, _settings.SavedProxyOverride, false));
+            AppendLog("Системный прокси Windows восстановлен.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Не удалось восстановить системный прокси: " + ex.Message);
+        }
+        _settings.CrashRestorePending = false;
+        _settings.AppliedProxyServer = "";
+        _settings.Save();
+    }
+
+    private void TryRestoreProxyAfterCrash()
+    {
+        if (!_settings.CrashRestorePending) return;
+        var cur = SystemProxy.Capture();
+        if (string.Equals(cur.Server, _settings.AppliedProxyServer, StringComparison.OrdinalIgnoreCase))
+        {
+            RestoreProxyIfNeeded();
+            AppendLog("Обнаружен незакрытый системный прокси от прошлого запуска — восстановлены прежние настройки.");
+        }
+        else
+        {
+            _settings.CrashRestorePending = false;
+            _settings.Save();
+        }
+    }
+
+    private void SetEngineControlsEnabled(bool enabled)
+    {
+        _numSocksPort.Enabled = enabled;
+        _numHttpPort.Enabled = enabled;
+        _chkSystemProxy.Enabled = enabled;
+        _chkDoh.Enabled = enabled;
+        _clSiteLists.Enabled = enabled;
+        _txtSni.Enabled = enabled;
+    }
+
+    // ============================ PODBOR ============================
+
+    private async Task StartPodborAsync()
+    {
+        if (_podborCts != null) return;
+        var packs = _podborChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
+        var entries = StrategyLibrary.LoadPacks(packs);
+        if (entries.Count == 0)
+        {
+            MessageBox.Show(this, "Отметьте хотя бы один набор стратегий для подбора.", "Shadow Link",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        CollectSettingsFromUi();
+        _settings.Save();
+
+        _gridPodbor.Rows.Clear();
+        _podborResults.Clear();
+        UpdatePodborApplyButtons();
+        _podborCts = new CancellationTokenSource();
+        var ct = _podborCts.Token;
+        SetPodborRunning(true);
+        _podborProgress.Maximum = entries.Count;
+        _podborProgress.Value = 0;
+        _lblPodborStatus.Text = "Подготовка…";
+        string sni = _settings.Sni;
+        bool dynamicGgc = _chkPodborGgc.Checked;
+        AppendLog($"Подбор: старт, стратегий {entries.Count} ({string.Join(", ", packs.Select(p => StrategyPacks.Titles[p]))}), SNI={sni}.");
+
+        var progress = new Progress<(int done, int total)>(p =>
+        {
+            if (IsDisposed) return;
+            _podborProgress.Maximum = Math.Max(1, p.total);
+            _podborProgress.Value = Math.Min(p.done, _podborProgress.Maximum);
+        });
+
+        try
+        {
+            await Task.Run(() => PodborService.RunAsync(
+                entries, sni, dynamicGgc, progress,
+                (entry, text) => BeginInvokeSafe(() =>
+                {
+                    _lblPodborStatus.Text = text;
+                }),
+                result => BeginInvokeSafe(() => AddPodborResult(result)),
+                msg => AppendLog(msg),
+                ct), ct);
+            if (!ct.IsCancellationRequested)
+            {
+                _lblPodborStatus.Text = "Подбор завершён";
+                AppendLog("Подбор завершён: " + _podborResults.Count + " стратегий проверено.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _lblPodborStatus.Text = "Подбор остановлен";
+            AppendLog("Подбор остановлен.");
+        }
+        catch (Exception ex)
+        {
+            _lblPodborStatus.Text = "Ошибка подбора";
+            AppendLog("Ошибка подбора: " + ex.Message);
+            if (!IsDisposed)
+                MessageBox.Show(this, ex.Message, "Ошибка подбора", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _podborCts?.Dispose();
+            _podborCts = null;
+            if (!IsDisposed) SetPodborRunning(false);
+        }
+    }
+
+    private void SetPodborRunning(bool running)
+    {
+        _btnPodborStart.Enabled = !running;
+        _btnPodborStop.Enabled = running;
+        foreach (var cb in _podborChecks.Values) cb.Enabled = !running;
+        _chkPodborGgc.Enabled = !running;
+        UpdatePodborApplyButtons();
+    }
+
+    private void AddPodborResult(PodborResult r)
+    {
+        if (IsDisposed) return;
+        _podborResults.Add(r);
+        string cmd = r.Entry.Command.Length > 220 ? r.Entry.Command[..220] + "…" : r.Entry.Command;
+        int idx = _gridPodbor.Rows.Add(
+            r.Entry.Index + 1,
+            r.Entry.PackTitle,
+            cmd,
+            r.ApiOk ? "OK" : "—",
+            r.YoutubeOk ? "OK" : "FAIL",
+            r.VideoKbps > 0 ? r.VideoKbps.ToString() : "",
+            r.VideoBytes > 0 ? $"{r.VideoBytes / 1024} КБ" : "",
+            r.Score > 0 ? r.Score.ToString() : "0",
+            r.Detail);
+        _gridPodbor.Rows[idx].Tag = r;
+        UpdatePodborApplyButtons();
+    }
+
+    private void UpdatePodborApplyButtons()
+    {
+        if (_btnPodborApplyBest == null) return;
+        _btnPodborApplyBest.Enabled = _podborCts == null && _podborResults.Count > 0;
+        _btnPodborApplySelected.Enabled = _podborCts == null && _gridPodbor.SelectedRows.Count > 0;
+    }
+
+    private void ApplyPodborResult(PodborResult r)
+    {
+        if (_running)
+        {
+            MessageBox.Show(this, "Сначала остановите DPI, затем применяйте выбранную стратегию.", "Shadow Link",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        _loadingUi = true;
+        try
+        {
+            if (_packChecks.TryGetValue(r.Entry.PackId, out var cb) && !cb.Checked) cb.Checked = true;
+        }
+        finally { _loadingUi = false; }
+        RefreshStrategyList(r.Entry.Command);
+        _txtCommand.Text = r.Entry.Command;
+        _settings.SelectedCommand = r.Entry.Command;
+        CollectSettingsFromUi();
+        _settings.Save();
+        _tabs.SelectedIndex = 0;
+        AppendLog($"Применена стратегия из подбора: {r.Entry.PackTitle} #{r.Entry.Index + 1} " +
+                  $"(API {(r.ApiOk ? "OK" : "fail")}, видео {r.VideoKbps} КБ/с).");
+    }
+
+    // ============================ LOGS / HELPERS ============================
+
+    private void AppendLog(string message)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action<string>(AppendLog), message); } catch { }
+            return;
+        }
+        if (_txtLog.IsDisposed) return;
+        string line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
+        if (_txtLog.TextLength > 500_000)
+        {
+            _txtLog.Select(0, 120_000);
+            _txtLog.SelectedText = "";
+        }
+        _txtLog.AppendText(line);
+        _txtLog.SelectionStart = _txtLog.TextLength;
+        _txtLog.ScrollToCaret();
+    }
+
+    private void RefreshDpiLog(bool force)
+    {
+        if (_txtDpiLog == null || _txtDpiLog.IsDisposed) return;
+        try
+        {
+            if (!File.Exists(AppPaths.DpiLogPath))
+            {
+                if (force || _lastDpiLogText.Length > 0)
+                {
+                    _lastDpiLogText = "";
+                    _txtDpiLog.Clear();
+                    _txtDpiLog.AppendText("Файл логов DPI ещё не создан. Он появится после запуска DPI.\r\n");
+                }
+                return;
+            }
+            string text = ReadTail(AppPaths.DpiLogPath, 256 * 1024);
+            if (!force && text == _lastDpiLogText) return;
+            _lastDpiLogText = text;
+            bool atEnd = _txtDpiLog.SelectionStart >= Math.Max(0, _txtDpiLog.TextLength - 8);
+            _txtDpiLog.SuspendLayout();
+            _txtDpiLog.Text = text;
+            if (atEnd)
+            {
+                _txtDpiLog.SelectionStart = _txtDpiLog.TextLength;
+                _txtDpiLog.ScrollToCaret();
+            }
+            _txtDpiLog.ResumeLayout();
+        }
+        catch { }
+    }
+
+    private static string ReadTail(string path, int maxBytes)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (fs.Length > maxBytes)
+        {
+            fs.Seek(-maxBytes, SeekOrigin.End);
+        }
+        using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private void CopyText(RichTextBox box)
+    {
+        try
+        {
+            string text = box.SelectionLength > 0 ? box.SelectedText : box.Text;
+            if (!string.IsNullOrEmpty(text)) Clipboard.SetText(text);
+        }
+        catch { }
+    }
+
+    private void OpenExternal(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Не удалось открыть: " + ex.Message);
+        }
+    }
+
+    private void BeginInvokeSafe(Action action)
+    {
+        if (IsDisposed) return;
+        try { BeginInvoke(action); } catch { }
+    }
+
+    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        try { _podborCts?.Cancel(); } catch { }
+        try { _operationCts?.Cancel(); } catch { }
+        try { _engine.Stop(); } catch { }
+        try { _bridge?.DisposeAsync().AsTask().Wait(1500); } catch { }
+        try { RestoreProxyIfNeeded(); } catch { }
+        try
+        {
+            CollectSettingsFromUi();
+            _settings.Save();
+        }
+        catch { }
+        _dpiLogTimer?.Stop();
+    }
+}

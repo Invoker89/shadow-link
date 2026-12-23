@@ -16,6 +16,12 @@ Thumbs.db
 .gradle/
 build/
 
+# Windows (.NET) build artifacts
+windows/**/bin/
+windows/**/obj/
+windows/engine/
+dist/
+
 # Local machine / SDK path (never commit)
 local.properties
 *.local.properties

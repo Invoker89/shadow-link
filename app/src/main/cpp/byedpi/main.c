@@ -1767,6 +1767,14 @@ int main(int argc, char **argv)
         clear_params(cmd_line, argv);
         return status - 1;
     }
+    const char *dpi_log_path = getenv("SHADOW_LINK_DPI_LOG");
+    bool env_dpi_log = dpi_log_path && *dpi_log_path;
+    if (env_dpi_log) {
+        dpi_log_set_path(dpi_log_path);
+        dpi_log_open();
+        dpi_log_write("START engine=%s args=%d", CIADPI_VERSION, argc);
+        dpi_log_write("NET mode=proxy doh=off");
+    }
     LOG(LOG_S, "listen address: %s:%d\n", 
         straddr(params.laddr).s, ntohs(params.laddr.in.sin_port));
     if (params.udp_redir_enable) {
@@ -1779,11 +1787,16 @@ int main(int argc, char **argv)
         dpi_log_write("UDP-REDIRECT off");
     }
     
+    int run_status = 0;
     if (init() < 0 || run(&params.laddr) < 0) {
-        clear_params(cmd_line, argv);
-        return -1;
+        run_status = -1;
+    } else {
+        dump_all_cache();
     }
-    dump_all_cache();
+    if (env_dpi_log) {
+        dpi_log_write("STOP engine return=%d", run_status);
+        dpi_log_close();
+    }
     clear_params(cmd_line, argv);
-    return 0;
+    return run_status;
 }

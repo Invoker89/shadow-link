@@ -1,0 +1,115 @@
+using System.Text.Json;
+
+namespace ShadowLink.Windows;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+        {
+            try { File.AppendAllText(AppPaths.ErrorLogPath, $"[{DateTime.Now:O}] UI: {e.Exception}\r\n"); } catch { }
+            MessageBox.Show(e.Exception.Message, "Shadow Link", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try { File.AppendAllText(AppPaths.ErrorLogPath, $"[{DateTime.Now:O}] Unhandled: {e.ExceptionObject}\r\n"); } catch { }
+        };
+        ApplicationConfiguration.Initialize();
+        Application.Run(new MainForm());
+    }
+}
+
+internal static class AppPaths
+{
+    public static string BaseDir { get; } = AppContext.BaseDirectory;
+    public static string AssetsDir { get; } = Path.Combine(BaseDir, "assets");
+    public static string BlobsDir { get; } = Path.Combine(AssetsDir, "blobs");
+
+    public static string DataDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShadowLink");
+    public static string LogsDir { get; } = Path.Combine(DataDir, "logs");
+    public static string DpiLogPath { get; } = Path.Combine(LogsDir, "dpi-traffic.log");
+    public static string SettingsPath { get; } = Path.Combine(DataDir, "settings.json");
+    public static string HostMapPath { get; } = Path.Combine(DataDir, "hostmap.txt");
+    public static string ErrorLogPath { get; } = Path.Combine(LogsDir, "error.log");
+
+    public static string EnginePath
+    {
+        get
+        {
+            var inEngine = Path.Combine(BaseDir, "engine", "ciadpi.exe");
+            if (File.Exists(inEngine)) return inEngine;
+            return Path.Combine(BaseDir, "ciadpi.exe");
+        }
+    }
+
+    public static void EnsureDirectories()
+    {
+        Directory.CreateDirectory(DataDir);
+        Directory.CreateDirectory(LogsDir);
+    }
+}
+
+internal sealed class AppSettings
+{
+    public int SocksPort { get; set; } = 1080;
+    public int HttpPort { get; set; } = 8081;
+    public bool SystemProxy { get; set; } = true;
+    public bool UseDoh { get; set; } = true;
+    public string Sni { get; set; } = "www.google.com";
+    public List<string> SelectedPacks { get; set; } = new() { StrategyPacks.Base };
+    public string SelectedCommand { get; set; } = "";
+    public List<string> SelectedSiteLists { get; set; } = new() { "youtube", "googlevideo", "general" };
+    public List<string> PodborPacks { get; set; } = new() { StrategyPacks.Base };
+    public bool PodborDynamicGgc { get; set; } = true;
+    public bool CrashRestorePending { get; set; }
+    public bool SavedProxyEnabled { get; set; }
+    public string SavedProxyServer { get; set; } = "";
+    public string SavedProxyOverride { get; set; } = "";
+    public string AppliedProxyServer { get; set; } = "";
+
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(AppPaths.SettingsPath))
+            {
+                var loaded = JsonSerializer.Deserialize<AppSettings>(
+                    File.ReadAllText(AppPaths.SettingsPath), JsonOpts);
+                if (loaded != null)
+                {
+                    loaded.Sanitize();
+                    return loaded;
+                }
+            }
+        }
+        catch { }
+        return new AppSettings();
+    }
+
+    public void Sanitize()
+    {
+        if (SocksPort is < 1024 or > 65535) SocksPort = 1080;
+        if (HttpPort is < 1024 or > 65535) HttpPort = 8081;
+        if (string.IsNullOrWhiteSpace(Sni)) Sni = "www.google.com";
+        SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
+        if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);
+        PodborPacks = PodborPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
+        if (PodborPacks.Count == 0) PodborPacks.Add(StrategyPacks.Base);
+    }
+
+    public void Save()
+    {
+        try
+        {
+            AppPaths.EnsureDirectories();
+            File.WriteAllText(AppPaths.SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
+        }
+        catch { }
+    }
+}

@@ -37,5 +37,10 @@ Third-party components:
   https://github.com/heiher/hev-socks5-tunnel
   License: app/src/main/jni/hev-socks5-tunnel/LICENSE
 
+- .NET Runtime / Windows Desktop Runtime 8 (MIT), Copyright (c) .NET Foundation and Contributors
+  https://github.com/dotnet/runtime
+  License: third-party/licenses/dotnet-runtime-MIT.txt
+  (Windows-приложение ShadowLink.exe распространяется self-contained и включает runtime .NET 8)
+
 The GNU GPL version 3 applies to the combined work as a whole. MIT
 notices above remain valid for the respective portions.

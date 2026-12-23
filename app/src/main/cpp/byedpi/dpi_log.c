@@ -160,7 +160,8 @@ void dpi_log_open(void)
         struct tm tm;
         gettimeofday(&tv, NULL);
         #ifdef _WIN32
-        struct tm *tmp = localtime(&tv.tv_sec);
+        time_t log_sec = (time_t)tv.tv_sec;
+        struct tm *tmp = localtime(&log_sec);
         if (tmp) {
             tm = *tmp;
         } else {
@@ -203,7 +204,8 @@ void dpi_log_write(const char *fmt, ...)
     struct tm tm;
     gettimeofday(&tv, NULL);
     #ifdef _WIN32
-    struct tm *tmp = localtime(&tv.tv_sec);
+    time_t log_sec = (time_t)tv.tv_sec;
+    struct tm *tmp = localtime(&log_sec);
     if (tmp) {
         tm = *tmp;
     } else {
