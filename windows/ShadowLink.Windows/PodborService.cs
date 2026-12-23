@@ -115,12 +115,13 @@ internal static class PodborService
                 result = await TestStrategyAsync(entry, sni, hostMapPath, discoverDynamicGgc, extraHosts, log, ct)
                     .ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
             catch (Exception ex)
             {
+                log?.Invoke($"Ошибка стратегии {entry.PackTitle} #{entry.Index + 1}: {ex.Message}");
                 result = new PodborResult(entry, false, false, false, 0, 0, 0, ex.Message);
             }
             done++;
@@ -159,7 +160,11 @@ internal static class PodborService
                 youtubeBytes = page.bytes;
                 detail.Add(page.ok ? $"YT {page.bytes / 1024}KB/{page.ms}ms" : $"YT {page.error}");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
             {
                 detail.Add("YT net");
             }
@@ -175,7 +180,11 @@ internal static class PodborService
                 if (player.ok) videoUa = player.userAgent;
                 detail.Add(player.ok ? $"API OK ({player.urls.Count} URL)" : $"API {player.detail}");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
             {
                 detail.Add("API net");
             }
@@ -193,7 +202,11 @@ internal static class PodborService
                         detail.Add(ggcReach ? $"GGC {ggc}" : $"GGC {ggc} недоступен");
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
                 {
                     detail.Add("GGC net");
                 }
@@ -318,14 +331,26 @@ internal static class PodborService
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(3500);
-        using var req = new HttpRequestMessage(HttpMethod.Get, RedirectorUrl);
-        req.Headers.TryAddWithoutValidation("User-Agent", BrowserUa);
-        using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) return "";
-        var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-        var m = Regex.Match(body, @"sn-[a-z0-9]+(?:-[a-z0-9]+)*", RegexOptions.IgnoreCase);
-        if (!m.Success) return "";
-        return "rr1---" + m.Value.ToLowerInvariant() + ".googlevideo.com";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, RedirectorUrl);
+            req.Headers.TryAddWithoutValidation("User-Agent", BrowserUa);
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return "";
+            var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var m = Regex.Match(body, @"sn-[a-z0-9]+(?:-[a-z0-9]+)*", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            return "rr1---" + m.Value.ToLowerInvariant() + ".googlevideo.com";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Таймаут redirector — не отменяем весь «Подбор», просто идём дальше без GGC-хоста.
+            return "";
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return "";
+        }
     }
 
     private static async Task<(bool ok, List<string> urls, string userAgent, string detail)> ProbePlayerAsync(

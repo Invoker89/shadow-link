@@ -29,7 +29,7 @@ Shadow Link основан на двух открытых проектах:
 - **Watchdog:** мелкие зависшие `googlevideo`-соединения (<64 КБ) закрываются после 10 с простоя; уже отдавшие данные потоки (>=64 КБ) не обрываются по таймауту.
 - **TG WS:** локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
 
-### DPI · Shadow для Windows (0.1.0)
+### DPI · Shadow для Windows (0.1.1)
 
 - Отдельное приложение `ShadowLink.exe` (WinForms, .NET 8, self-contained) в папке `windows/`: запуск/остановка `ciadpi.exe`, выбор стратегии из наборов **Zapret2 / Основной / Резерв / DreddTV**, редактирование команды, подстановка `{blob:...}`, `{sni}` и путей к blob-файлам.
 - Локальный **SOCKS5-прокси** (`ciadpi.exe`) + встроенный **HTTP-прокси** (CONNECT и обычный HTTP → SOCKS5); кнопка включает **системный прокси Windows** и восстанавливает прежние настройки при остановке/закрытии.
@@ -47,7 +47,7 @@ Shadow Link основан на двух открытых проектах:
 
 ## Сборка
 
-Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.0-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
+Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.1-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
 
 Локально Android:
 
@@ -74,7 +74,7 @@ dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -
   --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -o dist\windows\app
 Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe
-Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.0-windows-x64.zip
+Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.1-windows-x64.zip
 ```
 
 ## Структура
