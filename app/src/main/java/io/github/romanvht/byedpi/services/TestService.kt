@@ -139,6 +139,9 @@ class TestService : Service() {
     private var videoIdIndex = 0
     private var videoProbeHadValidResponse = false
     private var videoProbeDetail = ""
+    @Volatile
+    private var discoveredGgcHost: String? = null
+    private var ggcDiscoveryAttempts = 0
 
     /**
      * Заменяет первую пустую строку rr*.googlevideo.com в результатах на
@@ -336,6 +339,8 @@ class TestService : Service() {
             videoIdIndex = 0
             videoProbeHadValidResponse = false
             videoProbeDetail = ""
+            discoveredGgcHost = null
+            ggcDiscoveryAttempts = 0
             val stopWatcher = launch {
                 try {
                     state.first { it.isStopping }
@@ -724,7 +729,7 @@ class TestService : Service() {
         }
         val file = testHostMapFile()
         val ipv4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
-        val hosts = sites.map(::extractSiteHost)
+        val hosts = (sites.map(::extractSiteHost) + "redirector.googlevideo.com")
             .filter { it.isNotEmpty() && !ipv4.matches(it) }
             .distinct()
         val preflight = withContext(Dispatchers.IO) {
@@ -915,6 +920,36 @@ class TestService : Service() {
         return VideoProbeOutcome(passed, passedHost, failed, failedHost)
     }
 
+    /**
+     * Берёт текущий GGC-узел через redirector.googlevideo.com/report_mapping
+     * (как DreddZapretTV), резолвит его хост через проверяемую стратегию и
+     * добавляет в список проверяемых сайтов. Иначе «Подбор» тестирует только
+     * статический набор googlevideo-хостов, а Shorts/видео идут на другие sn-*.
+     */
+    private suspend fun resolveDynamicGgcHost(
+        host: String,
+        port: Int,
+        doh: LocalDohServer?,
+        settings: TestSettings,
+    ): String? {
+        val hasVideoTargets = settings.sites.any { raw ->
+            val h = extractSiteHost(raw)
+            h.contains("youtube") || h.contains("googlevideo")
+        }
+        if (!hasVideoTargets) return null
+        val target = discoveredGgcHost ?: run {
+            if (ggcDiscoveryAttempts >= 6) return null
+            ggcDiscoveryAttempts++
+            val found = runCatching { GgcNodeProbe.discover(host, port, timeoutMs = 3000) }.getOrNull()
+            if (!found.isNullOrBlank()) discoveredGgcHost = found
+            found
+        }
+        if (target.isNullOrBlank()) return null
+        ensureHostMapped("redirector.googlevideo.com", doh)
+        ensureHostMapped(target, doh)
+        return target
+    }
+
     private suspend fun checkStrategy(
         strategy: StrategyResult,
         strategies: List<StrategyResult>,
@@ -946,8 +981,19 @@ class TestService : Service() {
                 val engineExit = async { current.awaitExit() }
                 val check = async {
                     delay(settings.delaySec * 500L)
+                    val dynamicGgcHost = resolveDynamicGgcHost(host, configuration.port, doh, settings)
+                    val checkSites = if (dynamicGgcHost != null &&
+                        settings.sites.none { extractSiteHost(it).equals(dynamicGgcHost, ignoreCase = true) }
+                    ) {
+                        settings.sites + dynamicGgcHost
+                    } else {
+                        settings.sites
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        strategy.totalRequests = checkSites.size * settings.requestsCount
+                    }
                     val siteResults = SiteCheckUtils(host, configuration.port).checkSitesAsync(
-                        sites = settings.sites,
+                        sites = checkSites,
                         requestsCount = settings.requestsCount,
                         requestTimeout = settings.requestTimeout,
                         concurrentRequests = settings.requestLimit,

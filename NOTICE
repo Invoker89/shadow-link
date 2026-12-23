@@ -29,6 +29,10 @@ Third-party components:
 
 - tg-ws-proxy-rs (GPL-3.0-or-later), source in third-party/tg-ws-proxy-rs/
 
+- DreddZapretTV (MIT), Copyright (c) 2026 PiloTDredd
+  https://github.com/PiloTDredd/DreddZapretTV
+  License: third-party/licenses/PiloTDredd-DreddZapretTV-MIT.txt
+
 - hev-socks5-tunnel (MIT)
   https://github.com/heiher/hev-socks5-tunnel
   License: app/src/main/jni/hev-socks5-tunnel/LICENSE

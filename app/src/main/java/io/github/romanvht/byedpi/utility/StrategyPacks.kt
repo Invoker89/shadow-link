@@ -5,7 +5,7 @@ import androidx.core.content.edit
 
 /**
  * Наборы стратегий для «Подбора». Пользователь выбирает любую комбинацию
- * галочками: Zapret2, Основной, Резерв.
+ * галочками: Zapret2, Основной, Резерв, DreddTV.
  */
 object StrategyPacks {
     const val PREF_KEYS = "byedpi_proxytest_packs"
@@ -14,8 +14,9 @@ object StrategyPacks {
     const val ZAPRET2 = "zapret2"
     const val BASE = "base"
     const val RESERVE = "reserve"
+    const val DREDDTV = "dreddtv"
 
-    val ALL = listOf(ZAPRET2, BASE, RESERVE)
+    val ALL = listOf(ZAPRET2, BASE, RESERVE, DREDDTV)
 
     /** Возвращает выбранные наборы; при первом запуске мигрирует старую одиночную настройку. */
     fun selected(prefs: SharedPreferences): Set<String> {
@@ -28,6 +29,7 @@ object StrategyPacks {
         val migrated = when (legacy) {
             ZAPRET2 -> setOf(ZAPRET2)
             RESERVE -> setOf(RESERVE)
+            DREDDTV -> setOf(DREDDTV)
             "all" -> setOf(ZAPRET2, BASE, RESERVE)
             else -> setOf(BASE)
         }
@@ -40,7 +42,10 @@ object StrategyPacks {
         prefs.edit().putStringSet(PREF_KEYS, valid).apply()
     }
 
-    /** Ассеты стратегий в порядке показа: Zapret2 → Основной → Резерв. */
+    /**
+     * Ассеты стратегий в порядке показа: Zapret2 → Основной → Резерв → DreddTV
+     * (TCP-only стратегии из DreddZapretTV с полным отсечением QUIC).
+     */
     fun assetNames(values: Set<String>): List<String> {
         val assets = ArrayList<String>()
         if (ZAPRET2 in values) assets.add("zapret2_strategies.list")
@@ -49,6 +54,7 @@ object StrategyPacks {
             assets.add("proxytest_strategies_extra.list")
             assets.add("proxytest_strategies_legacy.list")
         }
+        if (DREDDTV in values) assets.add("dreddtv_strategies.list")
         return assets
     }
 }

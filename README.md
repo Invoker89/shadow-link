@@ -19,10 +19,10 @@ Shadow Link основан на двух открытых проектах:
 ### DPI · Shadow
 
 - VPN (TUN + локальный DoH) и локальный SOCKS-прокси.
-- Наборы стратегий **Zapret2**, **Основной**, **Резерв**; в «Подборе» выбираются галочками в любой комбинации (кнопка ОК применяет выбор). Поддерживаются `{blob:...}` и `{sni}` и пользовательские команды.
+- Наборы стратегий **Zapret2**, **Основной**, **Резерв**, **DreddTV** (TCP-only стратегии с полным отсечением QUIC, идеи из DreddZapretTV); в «Подборе» выбираются галочками в любой комбинации (кнопка ОК применяет выбор). Поддерживаются `{blob:...}` и `{sni}` и пользовательские команды.
 - **Списки доменов:** Cloudflare, Discord, General, Googlevideo, Instagram, OpenCode (`opencode.ai`, `models.opencode.ai`, `opentunnel.xyz`, `rune.ai`, `agentlabs.cc`), Social, Telegram, WhatsApp, YouTube.
 - **Профили по доменам:** отдельная стратегия для выбранных хостов; есть пресет **OpenCode Android** (`opentunnel.xyz`, `opencode.ai`, `rune.ai`, `iroh.link`).
-- **«Подбор стратегий»:** полная HTTPS-проверка сайтов, Blockcheck2-классификация сети, проверка реальной Range-загрузки видео с `googlevideo`, учёт `youtubei.googleapis.com` (API приложения YouTube), перепроверка лучших кандидатов и доводка стратегии.
+- **«Подбор стратегий»:** полная HTTPS-проверка сайтов, Blockcheck2-классификация сети, проверка реальной Range-загрузки видео с `googlevideo`, учёт `youtubei.googleapis.com` (API приложения YouTube), динамическое обнаружение текущего GGC-узла через `redirector.googlevideo.com/report_mapping` (`rr1---sn-*.googlevideo.com`), перебор нескольких IP из host-map, перепроверка лучших кандидатов и доводка стратегии.
 - **DoH в VPN:** Cloudflare, Google, Quad9, AdGuard или свой URL; режим «Авто» выбирает провайдера по задержке до GGC.
 - **Профили сетей:** отдельные настройки DPI/DNS/DoH для Wi‑Fi и мобильной сети.
 - **Логи DPI:** `filesDir/dpi-traffic.log` с OPEN/FIRST/FLOW/STALL/CLOSE по соединениям, причинами закрытия, объёмами, TTFB и скоростью; ротация после 1 МБ.
@@ -69,3 +69,4 @@ cd shadow-link
 - **Igareck** — компоненты под **GPL-3.0-or-later**.
 - **hev-socks5-tunnel** — [heiher/hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), **MIT**.
 - **tg-ws-proxy** — [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy), **MIT**.
+- **DreddZapretTV** — [PiloTDredd/DreddZapretTV](https://github.com/PiloTDredd/DreddZapretTV), **MIT** (TCP-only набор стратегий и идея динамического GGC-узла).

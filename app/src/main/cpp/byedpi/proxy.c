@@ -184,7 +184,9 @@ static int host_map_lookup(const char *host, union sockaddr_u *addr)
     }
     size_t hlen = strlen(host);
     char line[512];
-    int found = -1;
+    union sockaddr_u cand[16];
+    size_t cand_n = 0;
+    static unsigned long rr = 0;
     while (fgets(line, sizeof(line), f)) {
         char *p = line;
         while (*p == ' ' || *p == '\t') {
@@ -219,27 +221,37 @@ static int host_map_lookup(const char *host, union sockaddr_u *addr)
             e++;
         }
         *e = '\0';
-        memset(addr, 0, sizeof(*addr));
+        union sockaddr_u parsed;
+        memset(&parsed, 0, sizeof(parsed));
         if (strchr(sp, ':')) {
             struct in6_addr a6;
             if (inet_pton(AF_INET6, sp, &a6) == 1) {
-                addr->in6.sin6_family = AF_INET6;
-                addr->in6.sin6_addr = a6;
-                found = 0;
-                break;
+                parsed.in6.sin6_family = AF_INET6;
+                parsed.in6.sin6_addr = a6;
+                if (cand_n < sizeof(cand) / sizeof(cand[0])) {
+                    cand[cand_n++] = parsed;
+                }
             }
         } else {
             struct in_addr a4;
             if (inet_pton(AF_INET, sp, &a4) == 1) {
-                addr->in.sin_family = AF_INET;
-                addr->in.sin_addr = a4;
-                found = 0;
-                break;
+                parsed.in.sin_family = AF_INET;
+                parsed.in.sin_addr = a4;
+                if (cand_n < sizeof(cand) / sizeof(cand[0])) {
+                    cand[cand_n++] = parsed;
+                }
             }
         }
     }
     fclose(f);
-    return found;
+    if (cand_n == 0) {
+        return -1;
+    }
+    /* Если для хоста в host-map несколько IP — распределяем попытки между
+       ними (как перебор нескольких IP в тестере DreddZapretTV), чтобы один
+       заблокированный адрес не валил весь сайт/стратегию. */
+    *addr = cand[(rr++) % cand_n];
+    return 0;
 }
 
 
