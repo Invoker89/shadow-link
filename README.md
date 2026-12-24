@@ -29,11 +29,11 @@ Shadow Link основан на двух открытых проектах:
 - **Watchdog:** мелкие зависшие `googlevideo`-соединения (<64 КБ) закрываются после 10 с простоя; уже отдавшие данные потоки (>=64 КБ) не обрываются по таймауту.
 - **TG WS:** локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
 
-### DPI · Shadow для Windows (0.1.2)
+### DPI · Shadow для Windows (0.1.3)
 
 - Отдельное приложение `ShadowLink.exe` (WinForms, .NET 8, self-contained) в папке `windows/`: запуск/остановка `ciadpi.exe`, выбор стратегии из наборов **Zapret2 / Основной / Резерв / DreddTV**, редактирование команды, подстановка `{blob:...}`, `{sni}` и путей к blob-файлам.
 - Локальный **SOCKS5-прокси** (`ciadpi.exe`) + встроенный **HTTP-прокси** (CONNECT и обычный HTTP → SOCKS5); кнопка включает **системный прокси Windows** и восстанавливает прежние настройки при остановке/закрытии.
-- **DoH host-map** (Cloudflare/Google/Quad9, с фолбэком на системный DNS) для выбранных списков доменов; несколько IP на хост перебираются по кругу.
+- **DoH host-map** (Cloudflare/Google/Quad9, с фолбэком на системный DNS) для выбранных списков доменов; для динамических `*.googlevideo.com` (GGC-хосты видео) HTTP-мост резолвит имя через DoH и дописывает IP в host-map до подключения, чтобы не попадать на подменённый системный DNS; несколько IP на хост перебираются по кругу.
 - **«Подбор стратегий»** на Windows: проверка YouTube, InnerTube API (`youtubei.googleapis.com`), Range-загрузки видео с `googlevideo` (несколько videoId/клиентов и разных GGC-хостов, чтобы мёртвый узел не обнулял результат), динамическое обнаружение GGC-узла через `redirector.googlevideo.com/report_mapping` и добавление его IP в host-map; сортировка результатов кликом по заголовку столбца; лучшую/выбранную стратегию можно применить одной кнопкой.
 - **Логи:** журнал приложения и `%LOCALAPPDATA%\ShadowLink\logs\dpi-traffic.log` с обновлением в реальном времени.
 - Ограничение этапа: системный прокси охватывает браузеры и приложения, использующие настройки прокси Windows; приложения, работающие напрямую через TUN/VPN, требуют следующего этапа (TUN/WinDivert) или ручного указания SOCKS `127.0.0.1:1080`.
@@ -47,7 +47,7 @@ Shadow Link основан на двух открытых проектах:
 
 ## Сборка
 
-Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.2-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
+Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.3-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
 
 Локально Android:
 
@@ -74,7 +74,7 @@ dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -
   --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -o dist\windows\app
 Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe
-Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.2-windows-x64.zip
+Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.3-windows-x64.zip
 ```
 
 ## Структура

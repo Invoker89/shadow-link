@@ -13,6 +13,10 @@ namespace ShadowLink.Windows;
 internal sealed class HttpBridge : IAsyncDisposable
 {
     private readonly int _socksPort;
+    private readonly string? _hostMapPath;
+    private readonly bool _warmGooglevideoDoh;
+    private readonly ConcurrentDictionary<string, byte> _warmedHosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _hostMapLock = new();
     private readonly ConcurrentDictionary<TcpClient, byte> _clients = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -21,10 +25,42 @@ internal sealed class HttpBridge : IAsyncDisposable
     public int Port { get; }
     public string ListenAddress => $"127.0.0.1:{Port}";
 
-    public HttpBridge(int listenPort, int socksPort)
+    public HttpBridge(int listenPort, int socksPort, string? hostMapPath = null, bool warmGooglevideoDoh = false)
     {
         Port = listenPort;
         _socksPort = socksPort;
+        _hostMapPath = hostMapPath;
+        _warmGooglevideoDoh = warmGooglevideoDoh;
+    }
+
+    /// <summary>
+    /// Перед CONNECT к *.googlevideo.com резолвит имя через DoH и дописывает IP в host-map,
+    /// чтобы ciadpi не брал для динамического GGC-хоста подменённый системный DNS.
+    /// </summary>
+    private async Task WarmHostAsync(string rawHost, CancellationToken ct)
+    {
+        if (!_warmGooglevideoDoh || string.IsNullOrWhiteSpace(_hostMapPath)) return;
+        var host = rawHost.Trim().TrimEnd('.').ToLowerInvariant();
+        if (host.Length == 0 || !host.EndsWith("googlevideo.com", StringComparison.Ordinal)) return;
+        if (IPAddress.TryParse(host, out _)) return;
+        if (!_warmedHosts.TryAdd(host, 0)) return;
+        try
+        {
+            var ips = await DohResolver.ResolveAsync(host, null, ct).ConfigureAwait(false);
+            if (ips.Count == 0) return;
+            lock (_hostMapLock)
+            {
+                var dir = Path.GetDirectoryName(_hostMapPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                using var fs = new FileStream(_hostMapPath, FileMode.Append, FileAccess.Write,
+                    FileShare.ReadWrite | FileShare.Delete);
+                using var sw = new StreamWriter(fs, new UTF8Encoding(false));
+                foreach (var ip in ips) sw.WriteLine($"{host} {ip}");
+                sw.Flush();
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        catch { }
     }
 
     public void Start()
@@ -88,6 +124,7 @@ internal sealed class HttpBridge : IAsyncDisposable
         {
             var (host, port) = SplitHostPort(target, 443);
             if (host.Length == 0) return;
+            await WarmHostAsync(host, ct).ConfigureAwait(false);
             using var remote = await ConnectViaSocksAsync(host, port, ct).ConfigureAwait(false);
             await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\nProxy-Agent: ShadowLink\r\n\r\n"), ct)
                 .ConfigureAwait(false);
@@ -123,6 +160,7 @@ internal sealed class HttpBridge : IAsyncDisposable
             return;
         }
         if (string.IsNullOrWhiteSpace(connectHost)) return;
+        await WarmHostAsync(connectHost, ct).ConfigureAwait(false);
 
         using var origin = await ConnectViaSocksAsync(connectHost, connectPort, ct).ConfigureAwait(false);
         var sb = new StringBuilder();

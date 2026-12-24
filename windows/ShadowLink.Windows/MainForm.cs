@@ -819,6 +819,17 @@ internal sealed class MainForm : Form
             string? hostMapPath = null;
             if (_chkDoh.Checked)
             {
+                // host-map используем всегда при включённом DoH: даже если списки не
+                // дали ответов, мост сможет дописывать сюда DoH-IP динамических GGC-хостов.
+                hostMapPath = AppPaths.HostMapPath;
+                try
+                {
+                    var dir = Path.GetDirectoryName(hostMapPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    if (!File.Exists(hostMapPath)) File.WriteAllText(hostMapPath, "");
+                }
+                catch { }
+
                 var hosts = GetSelectedHosts();
                 if (hosts.Count > 0)
                 {
@@ -830,8 +841,7 @@ internal sealed class MainForm : Form
                     });
                     var (resolved, total) = await DohResolver.BuildHostMapAsync(
                         hosts, AppPaths.HostMapPath, progress, null, true, ct);
-                    AppendLog($"DoH: resolved {resolved}/{total} хостов.");
-                    if (resolved > 0) hostMapPath = AppPaths.HostMapPath;
+                    AppendLog($"DoH: resolved {resolved}/{total} хостов; динамические *.googlevideo.com через мост — DoH.");
                 }
             }
 
@@ -841,7 +851,7 @@ internal sealed class MainForm : Form
             _lblEngineStatus.Text = "Запуск движка…";
             await _engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, AppPaths.DpiLogPath, socksPort, 8000, ct);
 
-            _bridge = new HttpBridge(httpPort, socksPort);
+            _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked);
             try
             {
                 _bridge.Start();
