@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -15,33 +16,45 @@ internal sealed class HttpBridge : IAsyncDisposable
     private readonly int _socksPort;
     private readonly string? _hostMapPath;
     private readonly bool _warmGooglevideoDoh;
+    private readonly Action<string>? _log;
     private readonly ConcurrentDictionary<string, byte> _warmedHosts = new(StringComparer.OrdinalIgnoreCase);
+    // Хосты GGC, которые не отдали данные: до этого времени их CONNECT отклоняется сразу (502).
+    private readonly ConcurrentDictionary<string, DateTime> _ggcDeadUntil = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _hostMapLock = new();
     private readonly ConcurrentDictionary<TcpClient, byte> _clients = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
+    private int _deadHintShown;
+
+    private const int GgcStallTimeoutMs = 4000;
+    private const int GgcFastFailBytes = 64 * 1024;
+    private static readonly TimeSpan DeadCacheTtl = TimeSpan.FromSeconds(30);
 
     public int Port { get; }
     public string ListenAddress => $"127.0.0.1:{Port}";
 
-    public HttpBridge(int listenPort, int socksPort, string? hostMapPath = null, bool warmGooglevideoDoh = false)
+    public HttpBridge(int listenPort, int socksPort, string? hostMapPath = null, bool warmGooglevideoDoh = false,
+        Action<string>? log = null)
     {
         Port = listenPort;
         _socksPort = socksPort;
         _hostMapPath = hostMapPath;
         _warmGooglevideoDoh = warmGooglevideoDoh;
+        _log = log;
     }
 
     /// <summary>
-    /// Перед CONNECT к *.googlevideo.com резолвит имя через DoH и дописывает IP в host-map,
-    /// чтобы ciadpi не брал для динамического GGC-хоста подменённый системный DNS.
+    /// Перед CONNECT к *.googlevideo.com / *.c.youtube.com резолвит имя через DoH и дописывает IP
+    /// в host-map, чтобы ciadpi не брал для динамического GGC-хоста подменённый системный DNS.
     /// </summary>
     private async Task WarmHostAsync(string rawHost, CancellationToken ct)
     {
         if (!_warmGooglevideoDoh || string.IsNullOrWhiteSpace(_hostMapPath)) return;
         var host = rawHost.Trim().TrimEnd('.').ToLowerInvariant();
-        if (host.Length == 0 || !host.EndsWith("googlevideo.com", StringComparison.Ordinal)) return;
+        if (host.Length == 0 ||
+            !(host.EndsWith("googlevideo.com", StringComparison.Ordinal) ||
+              host.EndsWith(".c.youtube.com", StringComparison.Ordinal))) return;
         if (IPAddress.TryParse(host, out _)) return;
         if (!_warmedHosts.TryAdd(host, 0)) return;
         try
@@ -61,6 +74,33 @@ internal sealed class HttpBridge : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         catch { }
+    }
+
+    private static bool IsGgcMediaHost(string host)
+    {
+        if (!host.StartsWith("rr", StringComparison.OrdinalIgnoreCase)) return false;
+        int sep = host.IndexOf("---sn-", StringComparison.OrdinalIgnoreCase);
+        if (sep < 3) return false;
+        for (int i = 2; i < sep; i++)
+            if (!char.IsDigit(host[i])) return false;
+        return host.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".c.youtube.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsGgcDead(string host) =>
+        _ggcDeadUntil.TryGetValue(host, out var until) && until > DateTime.UtcNow;
+
+    private void MarkGgcDead(string host, string reason)
+    {
+        var now = DateTime.UtcNow;
+        bool already = _ggcDeadUntil.TryGetValue(host, out var old) && old > now;
+        _ggcDeadUntil[host] = now + DeadCacheTtl;
+        if (already) return;
+        _log?.Invoke($"Мост: GGC-узел {host} не отдаёт данные ({reason}) — соединение прервано, CONNECT к узлу " +
+                     $"на {DeadCacheTtl.TotalSeconds:0} с будет отклоняться сразу (502).");
+        if (Interlocked.Exchange(ref _deadHintShown, 1) == 0)
+            _log?.Invoke("Мост: недоступные GGC-узлы YouTube теперь отклоняются сразу, чтобы плеер успел переключиться " +
+                         "на рабочий узел; если видео не играет — узел заблокирован провайдером (нужен другой ролик/VPN).");
     }
 
     public void Start()
@@ -124,13 +164,23 @@ internal sealed class HttpBridge : IAsyncDisposable
         {
             var (host, port) = SplitHostPort(target, 443);
             if (host.Length == 0) return;
+            host = host.Trim().TrimEnd('.').ToLowerInvariant();
             await WarmHostAsync(host, ct).ConfigureAwait(false);
+            bool ggcHost = IsGgcMediaHost(host);
+            if (ggcHost && IsGgcDead(host))
+            {
+                await WriteSimpleResponseAsync(clientStream, "502 Bad Gateway", "", ct).ConfigureAwait(false);
+                return;
+            }
             using var remote = await ConnectViaSocksAsync(host, port, ct).ConfigureAwait(false);
             await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\nProxy-Agent: ShadowLink\r\n\r\n"), ct)
                 .ConfigureAwait(false);
             if (rest.Length > 0)
                 await remote.GetStream().WriteAsync(rest, ct).ConfigureAwait(false);
-            await RelayAsync(client, remote, ct).ConfigureAwait(false);
+            if (ggcHost)
+                await RelayGgcAsync(client, remote, host, ct).ConfigureAwait(false);
+            else
+                await RelayAsync(client, remote, ct).ConfigureAwait(false);
             return;
         }
 
@@ -330,6 +380,88 @@ internal sealed class HttpBridge : IAsyncDisposable
         try
         {
             await source.CopyToAsync(dest, ct).ConfigureAwait(false);
+        }
+        catch { }
+        finally
+        {
+            try { dest.Socket.Shutdown(SocketShutdown.Send); } catch { }
+        }
+    }
+
+    private sealed class RelayCounters
+    {
+        public long Up;
+        public long Down;
+        // Момент первого байта клиента после последнего ответа сервера; 0 — ожидания нет.
+        public long StallSinceTicks;
+    }
+
+    /// <summary>
+    /// Туннель к GGC-хосту с контролем ответа. Заблокированный провайдером узел принимает
+    /// CONNECT, но не отвечает на ClientHello/запрос: если после байтов клиента сервер не прислал
+    /// ничего дольше 4 с, а суммарно получено меньше 64 КБ — рвём соединение и помечаем хост
+    /// мёртвым, чтобы следующие CONNECT отклонялись сразу (502) и плеер быстрее переключился.
+    /// После получения >= 64 КБ поток не трогаем (не убиваем воспроизведение).
+    /// </summary>
+    private async Task RelayGgcAsync(TcpClient a, TcpClient b, string host, CancellationToken ct)
+    {
+        using var aStream = a.GetStream();
+        using var bStream = b.GetStream();
+        using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var counters = new RelayCounters();
+        var t1 = CopyCountAsync(aStream, bStream, counters, fromClient: true, relayCts.Token);
+        var t2 = CopyCountAsync(bStream, aStream, counters, fromClient: false, relayCts.Token);
+        var both = Task.WhenAll(t1, t2);
+        bool killed = false;
+        while (!both.IsCompleted)
+        {
+            var delay = Task.Delay(200, ct);
+            var done = await Task.WhenAny(both, delay).ConfigureAwait(false);
+            if (done == both) break;
+            if (ct.IsCancellationRequested) break;
+            long down = Interlocked.Read(ref counters.Down);
+            if (down >= GgcFastFailBytes) continue;
+            long stallSince = Interlocked.Read(ref counters.StallSinceTicks);
+            if (stallSince == 0) continue;
+            long idleMs = (Stopwatch.GetTimestamp() - stallSince) * 1000L / Stopwatch.Frequency;
+            if (idleMs < GgcStallTimeoutMs) continue;
+            killed = true;
+            try { relayCts.Cancel(); } catch { }
+            try { a.Close(); } catch { }
+            try { b.Close(); } catch { }
+            break;
+        }
+        try { await both.ConfigureAwait(false); } catch { }
+        if (killed)
+            MarkGgcDead(host,
+                $"после запроса клиента нет ответа {GgcStallTimeoutMs} мс; отправлено {Interlocked.Read(ref counters.Up)} Б, " +
+                $"получено {Interlocked.Read(ref counters.Down)} Б");
+    }
+
+    private static async Task CopyCountAsync(NetworkStream source, NetworkStream dest, RelayCounters counters,
+        bool fromClient, CancellationToken ct)
+    {
+        var buf = new byte[16384];
+        try
+        {
+            while (true)
+            {
+                int n = await source.ReadAsync(buf.AsMemory(0, buf.Length), ct).ConfigureAwait(false);
+                if (n <= 0) break;
+                if (fromClient)
+                {
+                    Interlocked.Add(ref counters.Up, n);
+                    // Первый байт запроса клиента после ответа сервера запускает ожидание ответа.
+                    Interlocked.CompareExchange(ref counters.StallSinceTicks, Stopwatch.GetTimestamp(), 0);
+                }
+                else
+                {
+                    Interlocked.Add(ref counters.Down, n);
+                    // Сервер ответил — ожидание сброшено (поток идёт, не рвём).
+                    Interlocked.Exchange(ref counters.StallSinceTicks, 0);
+                }
+                await dest.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+            }
         }
         catch { }
         finally

@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ShadowLink</AssemblyName>
     <RootNamespace>ShadowLink.Windows</RootNamespace>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>

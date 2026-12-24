@@ -614,18 +614,19 @@ internal sealed class MainForm : Form
         };
         _gridPodbor.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 238, 245);
         _gridPodbor.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colNum", HeaderText = "№", Width = 44 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colPack", HeaderText = "Набор", Width = 86 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colNum", HeaderText = "№", Width = 40 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colPack", HeaderText = "Набор", Width = 80 });
         _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn
         {
-            Name = "colCmd", HeaderText = "Команда", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 260,
+            Name = "colCmd", HeaderText = "Команда", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 240,
         });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colApi", HeaderText = "API", Width = 56 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colYt", HeaderText = "YouTube", Width = 92 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSpeed", HeaderText = "Видео КБ/с", Width = 108 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colBytes", HeaderText = "Видео", Width = 86 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colScore", HeaderText = "Оценка", Width = 96 });
-        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDetail", HeaderText = "Детали", Width = 300 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colApi", HeaderText = "API", Width = 48 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colYt", HeaderText = "YouTube", Width = 78 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colHosts", HeaderText = "Хосты", Width = 60 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSpeed", HeaderText = "Видео КБ/с", Width = 96 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colBytes", HeaderText = "Видео", Width = 78 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colScore", HeaderText = "Оценка", Width = 84 });
+        _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDetail", HeaderText = "Детали", Width = 250 });
         foreach (DataGridViewColumn c in _gridPodbor.Columns)
         {
             c.SortMode = DataGridViewColumnSortMode.Programmatic;
@@ -639,10 +640,17 @@ internal sealed class MainForm : Form
             var name = _gridPodbor.Columns[e.ColumnIndex].Name;
             if (name == "colApi" && r.ApiOk) e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
             if (name == "colYt" && r.YoutubeOk) e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
-            if (name == "colSpeed" && r.VideoOk)
+            if (name == "colHosts" && r.HostsTested > 0)
             {
-                e.CellStyle!.ForeColor = Color.FromArgb(21, 128, 61);
-                e.CellStyle.Font = new Font(_gridPodbor.Font, FontStyle.Bold);
+                e.CellStyle!.ForeColor = r.VideoOk
+                    ? Color.FromArgb(21, 128, 61)
+                    : (r.HostsOk > 0 ? Color.FromArgb(180, 83, 9) : Color.FromArgb(185, 28, 28));
+                if (r.VideoOk) e.CellStyle.Font = new Font(_gridPodbor.Font, FontStyle.Bold);
+            }
+            if (name == "colSpeed" && r.HostsOk > 0)
+            {
+                e.CellStyle!.ForeColor = r.VideoOk ? Color.FromArgb(21, 128, 61) : Color.FromArgb(180, 83, 9);
+                if (r.VideoOk) e.CellStyle.Font = new Font(_gridPodbor.Font, FontStyle.Bold);
             }
         };
         _gridPodbor.SelectionChanged += (_, _) => UpdatePodborApplyButtons();
@@ -851,7 +859,7 @@ internal sealed class MainForm : Form
             _lblEngineStatus.Text = "Запуск движка…";
             await _engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, AppPaths.DpiLogPath, socksPort, 8000, ct);
 
-            _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked);
+            _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked, AppendLog);
             try
             {
                 _bridge.Start();
@@ -1088,11 +1096,17 @@ internal sealed class MainForm : Form
             cmd,
             r.ApiOk ? "OK" : "—",
             r.YoutubeOk ? "OK" : "FAIL",
+            r.HostsTested > 0 ? $"{r.HostsOk}/{r.HostsTested}" : "—",
             r.VideoKbps > 0 ? r.VideoKbps.ToString() : "",
             r.VideoBytes > 0 ? $"{r.VideoBytes / 1024} КБ" : "",
             r.Score > 0 ? r.Score.ToString() : "0",
             r.Detail);
-        _gridPodbor.Rows[idx].Tag = r;
+        var row = _gridPodbor.Rows[idx];
+        row.Tag = r;
+        row.Cells["colDetail"].ToolTipText = r.Detail;
+        row.Cells["colHosts"].ToolTipText = r.HostsTested > 0
+            ? $"Прошло GGC-хостов: {r.HostsOk} из {r.HostsTested}" + (r.VideoOk ? " (все)" : "")
+            : "Видео не проверялось";
         if (_podborSortColumn != null) ApplyPodborSort();
         UpdatePodborApplyButtons();
     }
@@ -1117,7 +1131,7 @@ internal sealed class MainForm : Form
         {
             _podborSortColumn = col.Name;
             // Числа, оценка и OK/FAIL по умолчанию — по убыванию (лучшие сверху).
-            _podborSortAscending = col.Name is not ("colScore" or "colSpeed" or "colBytes" or "colNum" or "colApi" or "colYt");
+            _podborSortAscending = col.Name is not ("colScore" or "colSpeed" or "colBytes" or "colNum" or "colApi" or "colYt" or "colHosts");
         }
         ApplyPodborSort();
     }
@@ -1162,6 +1176,8 @@ internal sealed class MainForm : Form
                     "colCmd" => string.Compare(a.Entry.Command, b.Entry.Command, StringComparison.CurrentCulture),
                     "colApi" => a.ApiOk.CompareTo(b.ApiOk),
                     "colYt" => a.YoutubeOk.CompareTo(b.YoutubeOk),
+                    "colHosts" => (a.HostsTested == 0 ? -1.0 : (double)a.HostsOk / a.HostsTested)
+                        .CompareTo(b.HostsTested == 0 ? -1.0 : (double)b.HostsOk / b.HostsTested),
                     "colSpeed" => a.VideoKbps.CompareTo(b.VideoKbps),
                     "colBytes" => a.VideoBytes.CompareTo(b.VideoBytes),
                     "colScore" => a.Score.CompareTo(b.Score),
@@ -1201,7 +1217,7 @@ internal sealed class MainForm : Form
         _settings.Save();
         _tabs.SelectedIndex = 0;
         AppendLog($"Применена стратегия из подбора: {r.Entry.PackTitle} #{r.Entry.Index + 1} " +
-                  $"(API {(r.ApiOk ? "OK" : "fail")}, видео {r.VideoKbps} КБ/с).");
+                  $"(API {(r.ApiOk ? "OK" : "fail")}, хосты {r.HostsOk}/{r.HostsTested}, видео {r.VideoKbps} КБ/с).");
     }
 
     // ============================ LOGS / HELPERS ============================

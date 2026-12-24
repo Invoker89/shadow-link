@@ -13,6 +13,8 @@ internal sealed record PodborResult(
     bool ApiOk,
     bool YoutubeOk,
     bool VideoOk,
+    int HostsOk,
+    int HostsTested,
     long VideoKbps,
     long VideoBytes,
     long Score,
@@ -26,9 +28,10 @@ internal static class PodborService
     private const string YoutubeUrl = "https://www.youtube.com/";
     // Разные videoId дают URLs на разные GGC-хосты: при мёртвом узле (например sn-2oi5h5)
     // проверка только одного ролика давала ложный «Video fail» у всех стратегий.
+    // jNQXAC9IVRw стоит первым, чтобы рабочий узел (sn-i5h7lnl6) проверялся до исчерпания бюджета.
     private static readonly string[] VideoIds =
     {
-        "aqz-KE-bpKQ", "dQw4w9WgXcQ", "jNQXAC9IVRw", "M7lc1UVf-VE", "ScMzIvxBSi4",
+        "jNQXAC9IVRw", "aqz-KE-bpKQ", "dQw4w9WgXcQ", "M7lc1UVf-VE", "ScMzIvxBSi4",
     };
     private const string BrowserUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
@@ -127,7 +130,7 @@ internal static class PodborService
             catch (Exception ex)
             {
                 log?.Invoke($"Ошибка стратегии {entry.PackTitle} #{entry.Index + 1}: {ex.Message}");
-                result = new PodborResult(entry, false, false, false, 0, 0, 0, ex.Message);
+                result = new PodborResult(entry, false, false, false, 0, 0, 0, 0, 0, ex.Message);
             }
             done++;
             progress?.Report((done, strategies.Count));
@@ -200,19 +203,22 @@ internal static class PodborService
             }
 
             bool apiOk = false;
-            bool videoOk = false;
             long videoKbps = 0;
             long videoBytes = 0;
+            int hostsOk = 0;
+            int hostsTested = 0;
+            long worstKbps = long.MaxValue;
+            const int videoBudgetMs = 28000;
             string apiDetail = "";
-            string lastVideoError = "";
             int idsTried = 0;
             int emptyIds = 0;
             var videoSw = Stopwatch.StartNew();
             var triedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var failedHosts = new List<string>();
 
             for (int vi = 0; vi < VideoIds.Length; vi++)
             {
-                if (videoSw.ElapsedMilliseconds >= 28000) break;
+                if (videoSw.ElapsedMilliseconds >= videoBudgetMs) break;
                 // Если API вообще не отвечает, остальные videoId бессмысленны.
                 if (vi > 0 && !apiOk && idsTried > 0) break;
                 idsTried++;
@@ -234,56 +240,94 @@ internal static class PodborService
                 }
                 emptyIds = 0;
 
-                // По одному URL на каждый уникальный хост: остальные форматы с того же
-                // зависшего GGC-узла всё равно упрутся в тот же таймаут.
+                // Проверяем КАЖДЫЙ уникальный GGC-хост из кандидатов всех videoId, а не
+                // останавливаемся на первом успешном: иначе стратегия получала полный OK,
+                // хотя видео реально идёт только через один доступный узел (i5h7lnl6).
                 var perHost = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var cand in player.Candidates)
                 {
-                    if (videoSw.ElapsedMilliseconds >= 28000) break;
+                    if (videoSw.ElapsedMilliseconds >= videoBudgetMs) break;
                     string vidHost;
                     try { vidHost = new Uri(cand.Url).Host.ToLowerInvariant(); } catch { continue; }
                     if (vidHost.Length == 0 || !perHost.Add(vidHost)) continue;
                     if (!triedHosts.Add(vidHost)) continue;
 
                     await EnsureHostInMapAsync(hostMapPath, vidHost, extraHosts, ct).ConfigureAwait(false);
-                    var v = await ProbeStreamAsync(client, cand.Url, cand.UserAgent, 512 * 1024, 4000, 128 * 1024, 24, 12000, ct)
+                    int remain = (int)Math.Max(1200, videoBudgetMs - videoSw.ElapsedMilliseconds);
+                    hostsTested++;
+                    var v = await ProbeStreamAsync(client, cand.Url, cand.UserAgent, 512 * 1024, Math.Min(4000, remain), 128 * 1024, 24, 12000, ct)
                         .ConfigureAwait(false);
-                    if (v.bytes > videoBytes) { videoBytes = v.bytes; videoKbps = v.kbps; }
-                    if (v.ok) { videoOk = true; videoBytes = v.bytes; videoKbps = v.kbps; break; }
-                    if (!string.IsNullOrEmpty(v.error)) lastVideoError = $"{vidHost}: {v.error}";
+                    if (v.bytes > videoBytes) videoBytes = v.bytes;
+                    if (v.ok)
+                    {
+                        hostsOk++;
+                        worstKbps = Math.Min(worstKbps, v.kbps);
+                        videoKbps = worstKbps;
+                        continue;
+                    }
+                    string err = v.error;
 
                     // HTTP-ошибка (не таймаут) — пробуем вариант с Range в query.
-                    if (v.error.StartsWith("HTTP", StringComparison.Ordinal) &&
+                    if (err.StartsWith("HTTP", StringComparison.Ordinal) &&
                         !cand.Url.Contains("range=", StringComparison.Ordinal) &&
-                        videoSw.ElapsedMilliseconds < 27000)
+                        videoSw.ElapsedMilliseconds < videoBudgetMs - 500)
                     {
-                        var v2 = await ProbeStreamAsync(client, cand.Url + "&range=0-524287", cand.UserAgent, 512 * 1024, 4000, 128 * 1024, 24, 12000, ct)
+                        int remain2 = (int)Math.Max(1200, videoBudgetMs - videoSw.ElapsedMilliseconds);
+                        var v2 = await ProbeStreamAsync(client, cand.Url + "&range=0-524287", cand.UserAgent, 512 * 1024, Math.Min(4000, remain2), 128 * 1024, 24, 12000, ct)
                             .ConfigureAwait(false);
-                        if (v2.bytes > videoBytes) { videoBytes = v2.bytes; videoKbps = v2.kbps; }
-                        if (v2.ok) { videoOk = true; videoBytes = v2.bytes; videoKbps = v2.kbps; break; }
-                        if (!string.IsNullOrEmpty(v2.error)) lastVideoError = $"{vidHost}: {v2.error}";
+                        if (v2.bytes > videoBytes) videoBytes = v2.bytes;
+                        if (v2.ok)
+                        {
+                            hostsOk++;
+                            worstKbps = Math.Min(worstKbps, v2.kbps);
+                            videoKbps = worstKbps;
+                            continue;
+                        }
+                        if (!string.IsNullOrEmpty(v2.error)) err = v2.error;
                     }
+                    if (!string.IsNullOrEmpty(err)) failedHosts.Add($"{ShortHost(vidHost)}: {err}");
                 }
-                if (videoOk) break;
             }
+
+            if (worstKbps == long.MaxValue) worstKbps = 0;
+            bool videoOk = hostsTested > 0 && hostsOk == hostsTested;
+            if (hostsTested == 0) videoKbps = 0;
 
             if (apiDetail.Length > 0)
                 detail.Add((apiOk ? "API OK" : "API fail") + $" ({apiDetail})");
             else
                 detail.Add(apiOk ? "API OK" : "API fail");
-            detail.Add(videoOk
-                ? $"Video OK {videoBytes / 1024}KB {videoKbps}КБ/с"
-                : $"Video fail {videoBytes / 1024}KB" +
-                  (lastVideoError.Length > 0 ? $" ({lastVideoError})" : "") +
-                  (idsTried > 1 ? $" [{idsTried} видео]" : ""));
 
-            long score = (videoOk ? 1_000_000_000L : 0) +
-                         (apiOk ? 100_000_000L : 0) +
-                         (youtubeOk ? 10_000_000L : 0) +
-                         Math.Min(videoKbps, 9_000_000L);
-            int passed = (apiOk ? 1 : 0) + (youtubeOk ? 1 : 0);
-            if (!videoOk && passed == 0) score = 0;
-            return new PodborResult(entry, apiOk, youtubeOk, videoOk, videoKbps, videoBytes, score,
+            if (hostsTested > 0)
+            {
+                string head = videoOk ? "Video OK" : (hostsOk > 0 ? "Video част." : "Video fail");
+                string videoDetail = $"{head} {hostsOk}/{hostsTested} хостов";
+                if (hostsOk > 0) videoDetail += $" {videoBytes / 1024}KB {videoKbps}КБ/с";
+                if (failedHosts.Count > 0)
+                    videoDetail += $" (не прошли: {string.Join(", ", failedHosts.Take(3))}{(failedHosts.Count > 3 ? " …" : "")})";
+                if (idsTried > 1) videoDetail += $" [{idsTried} видео]";
+                detail.Add(videoDetail);
+            }
+            else
+            {
+                detail.Add("Video fail 0KB" + (idsTried > 1 ? $" [{idsTried} видео]" : ""));
+            }
+
+            // Полный проход по всем хостам всегда выше частичного; частичный — пропорционально
+            // доле рабочих хостов и скорости самого медленного рабочего узла.
+            long score = 0;
+            if (hostsTested > 0 && hostsOk > 0)
+            {
+                score += hostsOk == hostsTested
+                    ? 1_000_000_000L
+                    : hostsOk * 800_000_000L / hostsTested;
+                score += Math.Min(worstKbps, 9_000_000L);
+            }
+            if (apiOk) score += 100_000_000L;
+            if (youtubeOk) score += 10_000_000L;
+            int passed = (apiOk ? 1 : 0) + (youtubeOk ? 1 : 0) + (hostsOk > 0 ? 1 : 0);
+            if (passed == 0) score = 0;
+            return new PodborResult(entry, apiOk, youtubeOk, videoOk, hostsOk, hostsTested, videoKbps, videoBytes, score,
                 string.Join("; ", detail));
         }
         finally
@@ -513,6 +557,15 @@ internal static class PodborService
             lock (HostMapAppendLock) File.AppendAllLines(hostMapPath, lines);
         }
         catch { }
+    }
+
+    private static string ShortHost(string host)
+    {
+        int cut = host.IndexOf(".googlevideo.com", StringComparison.OrdinalIgnoreCase);
+        if (cut > 0) return host[..cut];
+        cut = host.IndexOf(".c.youtube.com", StringComparison.OrdinalIgnoreCase);
+        if (cut > 0) return host[..cut];
+        return host;
     }
 
     private static async Task<(bool ok, long bytes, long kbps, string error)> ProbeStreamAsync(
