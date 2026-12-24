@@ -135,6 +135,10 @@ internal static class PodborService
             done++;
             progress?.Report((done, strategies.Count));
             onResult?.Invoke(result);
+            string hostSummary = result.HostsTested > 0
+                ? $"хосты {result.HostsOk}/{result.HostsTested} ({(result.VideoOk ? "все доступны" : result.HostsOk > 0 ? "часть недоступна" : "все недоступны")})"
+                : "видео не проверено";
+            log?.Invoke($"{entry.PackTitle} #{entry.Index + 1}: {hostSummary}, API {(result.ApiOk ? "OK" : "fail")}, YouTube {(result.YoutubeOk ? "OK" : "fail")}.");
         }
         log?.Invoke("Подбор завершён. Можно применить лучшую стратегию.");
     }
@@ -153,6 +157,8 @@ internal static class PodborService
         var args = StrategyLibrary.BuildEngineArgs(expanded, "127.0.0.1", port, hostMapPath, addDebug: false);
         var engine = new CiadpiEngine();
         var detail = new List<string>();
+        var ggcDetails = new List<string>();
+        string ytDetail = "";
         try
         {
             var probeLog = Environment.GetEnvironmentVariable("SHADOW_LINK_PODBOR_LOG");
@@ -168,7 +174,7 @@ internal static class PodborService
                 var page = await ProbePageAsync(client, YoutubeUrl, 6000, 8 * 1024 * 1024, ct).ConfigureAwait(false);
                 youtubeOk = page.ok;
                 youtubeBytes = page.bytes;
-                detail.Add(page.ok ? $"YT {page.bytes / 1024}KB/{page.ms}ms" : $"YT {page.error}");
+                ytDetail = page.ok ? $"YT {page.bytes / 1024}KB/{page.ms}ms" : $"YT {page.error}";
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -176,7 +182,7 @@ internal static class PodborService
             }
             catch (Exception)
             {
-                detail.Add("YT net");
+                ytDetail = "YT net";
             }
 
             if (discoverDynamicGgc)
@@ -189,7 +195,7 @@ internal static class PodborService
                         await EnsureHostInMapAsync(hostMapPath, ggc, extraHosts, ct).ConfigureAwait(false);
                         // Проверяем доступность динамического GGC-хоста (TLS-хендшейк через выбранную стратегию).
                         var ggcReach = await ProbeAnyHttpAsync(client, "https://" + ggc + "/", 3500, ct).ConfigureAwait(false);
-                        detail.Add(ggcReach ? $"GGC {ggc}" : $"GGC {ggc} недоступен");
+                        ggcDetails.Add(ggcReach ? $"GGC {ggc}" : $"GGC {ggc} недоступен");
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -198,7 +204,7 @@ internal static class PodborService
                 }
                 catch (Exception)
                 {
-                    detail.Add("GGC net");
+                    ggcDetails.Add("GGC net");
                 }
             }
 
@@ -214,6 +220,7 @@ internal static class PodborService
             int emptyIds = 0;
             var videoSw = Stopwatch.StartNew();
             var triedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var passedHosts = new List<string>();
             var failedHosts = new List<string>();
 
             for (int vi = 0; vi < VideoIds.Length; vi++)
@@ -261,6 +268,7 @@ internal static class PodborService
                     if (v.ok)
                     {
                         hostsOk++;
+                        passedHosts.Add(ShortHost(vidHost));
                         worstKbps = Math.Min(worstKbps, v.kbps);
                         videoKbps = worstKbps;
                         continue;
@@ -279,6 +287,7 @@ internal static class PodborService
                         if (v2.ok)
                         {
                             hostsOk++;
+                            passedHosts.Add(ShortHost(vidHost));
                             worstKbps = Math.Min(worstKbps, v2.kbps);
                             videoKbps = worstKbps;
                             continue;
@@ -293,18 +302,16 @@ internal static class PodborService
             bool videoOk = hostsTested > 0 && hostsOk == hostsTested;
             if (hostsTested == 0) videoKbps = 0;
 
-            if (apiDetail.Length > 0)
-                detail.Add((apiOk ? "API OK" : "API fail") + $" ({apiDetail})");
-            else
-                detail.Add(apiOk ? "API OK" : "API fail");
-
+            // Сначала самое важное — видео и GGC-хосты: в узком столбце «Детали» видно именно его.
             if (hostsTested > 0)
             {
                 string head = videoOk ? "Video OK" : (hostsOk > 0 ? "Video част." : "Video fail");
                 string videoDetail = $"{head} {hostsOk}/{hostsTested} хостов";
+                if (hostsOk > 0 && hostsOk <= 4)
+                    videoDetail += $" [работают: {string.Join(", ", passedHosts)}]";
                 if (hostsOk > 0) videoDetail += $" {videoBytes / 1024}KB {videoKbps}КБ/с";
                 if (failedHosts.Count > 0)
-                    videoDetail += $" (не прошли: {string.Join(", ", failedHosts.Take(3))}{(failedHosts.Count > 3 ? " …" : "")})";
+                    videoDetail += $" (не прошли: {string.Join(", ", failedHosts.Take(4))}{(failedHosts.Count > 4 ? " …" : "")})";
                 if (idsTried > 1) videoDetail += $" [{idsTried} видео]";
                 detail.Add(videoDetail);
             }
@@ -312,6 +319,13 @@ internal static class PodborService
             {
                 detail.Add("Video fail 0KB" + (idsTried > 1 ? $" [{idsTried} видео]" : ""));
             }
+
+            if (apiDetail.Length > 0)
+                detail.Add((apiOk ? "API OK" : "API fail") + $" ({apiDetail})");
+            else
+                detail.Add(apiOk ? "API OK" : "API fail");
+            if (ytDetail.Length > 0) detail.Add(ytDetail);
+            detail.AddRange(ggcDetails);
 
             // Полный проход по всем хостам всегда выше частичного; частичный — пропорционально
             // доле рабочих хостов и скорости самого медленного рабочего узла.

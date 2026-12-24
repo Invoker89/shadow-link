@@ -1052,8 +1052,22 @@ internal sealed class MainForm : Form
                 ct), ct);
             if (!ct.IsCancellationRequested)
             {
-                _lblPodborStatus.Text = "Подбор завершён";
-                AppendLog("Подбор завершён: " + _podborResults.Count + " стратегий проверено.");
+                int fullPass = _podborResults.Count(r => r.VideoOk);
+                int partialPass = _podborResults.Count(r => !r.VideoOk && r.HostsOk > 0);
+                if (fullPass == 0 && partialPass > 0)
+                {
+                    _lblPodborStatus.Text = "Завершён: часть GGC-узлов недоступна";
+                    AppendLog("Подбор: ни одна стратегия не проходит ВСЕ проверенные GGC-хосты. Значит, часть узлов YouTube " +
+                              "(обычно rr*-sn-2oi5h5/aj5goc/u1i5h5) недоступна у провайдера — локальный DPI не может открыть " +
+                              "заблокированный узел. Нажмите «Применить лучшую»: она охватывает максимум доступных узлов. " +
+                              "Видео, назначенные на недоступные узлы, откроются только через VPN/прокси (смену IP-выхода).");
+                }
+                else
+                {
+                    _lblPodborStatus.Text = "Подбор завершён";
+                }
+                AppendLog("Подбор завершён: " + _podborResults.Count + " стратегий проверено" +
+                          (partialPass > 0 ? $", частично проходят видео {partialPass}" : "") + ".");
             }
         }
         catch (OperationCanceledException)
@@ -1218,6 +1232,9 @@ internal sealed class MainForm : Form
         _tabs.SelectedIndex = 0;
         AppendLog($"Применена стратегия из подбора: {r.Entry.PackTitle} #{r.Entry.Index + 1} " +
                   $"(API {(r.ApiOk ? "OK" : "fail")}, хосты {r.HostsOk}/{r.HostsTested}, видео {r.VideoKbps} КБ/с).");
+        if (r.HostsTested > 0 && !r.VideoOk)
+            AppendLog($"Внимание: стратегия {r.Entry.PackTitle} #{r.Entry.Index + 1} проходит {r.HostsOk}/{r.HostsTested} GGC-хостов. " +
+                      "Видео на недоступных узлах не откроются — нужен VPN/прокси (смена IP-выхода) или другой ролик.");
     }
 
     // ============================ LOGS / HELPERS ============================
