@@ -207,9 +207,9 @@ const struct option options[] = {
     {"disoob",        1, 0, 'q'},
     #ifdef FAKE_SUPPORT
     {"fake",          1, 0, 'f'},
-    #ifdef __linux__
+    // На Windows нет TCP MD5 Signature, но опцию принимаем как no-op,
+    // чтобы готовые стратегии (Zapret2/DreddTV) с -S не падали при запуске.
     {"md5sig",        0, 0, 'S'},
-    #endif
     {"fake-sni",      1, 0, 'n'},
     #endif
     {"ttl",           1, 0, 't'},
@@ -224,8 +224,9 @@ const struct option options[] = {
     {"def-ttl",       1, 0, 'g'},
     {"wait-send",     0, 0, 'Z'}, //
     {"await-int",     1, 0, 'z'}, //
-    #ifdef __linux__
+    // --drop-sack реально работает только на Linux; на Windows принимаем как no-op.
     {"drop-sack",     0, 0, 'Y'},
+    #ifdef __linux__
     {"protect-path",  1, 0, 'P'}, //
     #endif
     {"ipset",         1, 0, 'j'},

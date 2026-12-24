@@ -56,6 +56,8 @@ internal sealed class MainForm : Form
     private ProgressBar _podborProgress = null!;
     private Label _lblPodborStatus = null!;
     private DataGridView _gridPodbor = null!;
+    private string? _podborSortColumn;
+    private bool _podborSortAscending = true;
 
     public MainForm()
     {
@@ -626,8 +628,10 @@ internal sealed class MainForm : Form
         _gridPodbor.Columns.Add(new DataGridViewTextBoxColumn { Name = "colDetail", HeaderText = "Детали", Width = 300 });
         foreach (DataGridViewColumn c in _gridPodbor.Columns)
         {
-            c.SortMode = DataGridViewColumnSortMode.NotSortable;
+            c.SortMode = DataGridViewColumnSortMode.Programmatic;
         }
+        _gridPodbor.ColumnHeaderMouseClick += OnPodborColumnHeaderClick;
+        new ToolTip().SetToolTip(_gridPodbor, "Клик по заголовку столбца — сортировка (повторный клик меняет направление)");
         _gridPodbor.CellFormatting += (_, e) =>
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
@@ -997,6 +1001,7 @@ internal sealed class MainForm : Form
         _settings.Save();
 
         _gridPodbor.Rows.Clear();
+        ClearPodborSort();
         _podborResults.Clear();
         UpdatePodborApplyButtons();
         _podborCts = new CancellationTokenSource();
@@ -1078,7 +1083,84 @@ internal sealed class MainForm : Form
             r.Score > 0 ? r.Score.ToString() : "0",
             r.Detail);
         _gridPodbor.Rows[idx].Tag = r;
+        if (_podborSortColumn != null) ApplyPodborSort();
         UpdatePodborApplyButtons();
+    }
+
+    private void ClearPodborSort()
+    {
+        _podborSortColumn = null;
+        _podborSortAscending = true;
+        foreach (DataGridViewColumn c in _gridPodbor.Columns)
+            c.HeaderCell.SortGlyphDirection = SortOrder.None;
+    }
+
+    private void OnPodborColumnHeaderClick(object? sender, DataGridViewCellMouseEventArgs e)
+    {
+        if (e.ColumnIndex < 0 || e.ColumnIndex >= _gridPodbor.Columns.Count) return;
+        var col = _gridPodbor.Columns[e.ColumnIndex];
+        if (col.Name == _podborSortColumn)
+        {
+            _podborSortAscending = !_podborSortAscending;
+        }
+        else
+        {
+            _podborSortColumn = col.Name;
+            // Числа, оценка и OK/FAIL по умолчанию — по убыванию (лучшие сверху).
+            _podborSortAscending = col.Name is not ("colScore" or "colSpeed" or "colBytes" or "colNum" or "colApi" or "colYt");
+        }
+        ApplyPodborSort();
+    }
+
+    private void ApplyPodborSort()
+    {
+        if (_podborSortColumn == null) return;
+        foreach (DataGridViewColumn c in _gridPodbor.Columns)
+        {
+            c.HeaderCell.SortGlyphDirection = c.Name == _podborSortColumn
+                ? (_podborSortAscending ? SortOrder.Ascending : SortOrder.Descending)
+                : SortOrder.None;
+        }
+        _gridPodbor.Sort(new PodborRowComparer(_podborSortColumn, _podborSortAscending));
+    }
+
+    private sealed class PodborRowComparer : System.Collections.IComparer
+    {
+        private readonly string _column;
+        private readonly bool _ascending;
+
+        public PodborRowComparer(string column, bool ascending)
+        {
+            _column = column;
+            _ascending = ascending;
+        }
+
+        public int Compare(object? x, object? y)
+        {
+            var a = (x as DataGridViewRow)?.Tag as PodborResult;
+            var b = (y as DataGridViewRow)?.Tag as PodborResult;
+            int cmp;
+            if (a == null && b == null) cmp = 0;
+            else if (a == null) cmp = -1;
+            else if (b == null) cmp = 1;
+            else
+            {
+                cmp = _column switch
+                {
+                    "colNum" => a.Entry.Index.CompareTo(b.Entry.Index),
+                    "colPack" => string.Compare(a.Entry.PackTitle, b.Entry.PackTitle, StringComparison.CurrentCulture),
+                    "colCmd" => string.Compare(a.Entry.Command, b.Entry.Command, StringComparison.CurrentCulture),
+                    "colApi" => a.ApiOk.CompareTo(b.ApiOk),
+                    "colYt" => a.YoutubeOk.CompareTo(b.YoutubeOk),
+                    "colSpeed" => a.VideoKbps.CompareTo(b.VideoKbps),
+                    "colBytes" => a.VideoBytes.CompareTo(b.VideoBytes),
+                    "colScore" => a.Score.CompareTo(b.Score),
+                    "colDetail" => string.Compare(a.Detail, b.Detail, StringComparison.CurrentCulture),
+                    _ => 0,
+                };
+            }
+            return _ascending ? cmp : -cmp;
+        }
     }
 
     private void UpdatePodborApplyButtons()

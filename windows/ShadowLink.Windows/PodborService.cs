@@ -24,7 +24,12 @@ internal static class PodborService
         "https://youtubei.googleapis.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false";
     private const string RedirectorUrl = "https://redirector.googlevideo.com/report_mapping?di=no";
     private const string YoutubeUrl = "https://www.youtube.com/";
-    private const string VideoId = "aqz-KE-bpKQ";
+    // Разные videoId дают URLs на разные GGC-хосты: при мёртвом узле (например sn-2oi5h5)
+    // проверка только одного ролика давала ложный «Video fail» у всех стратегий.
+    private static readonly string[] VideoIds =
+    {
+        "aqz-KE-bpKQ", "dQw4w9WgXcQ", "jNQXAC9IVRw", "M7lc1UVf-VE", "ScMzIvxBSi4",
+    };
     private const string BrowserUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
@@ -147,7 +152,9 @@ internal static class PodborService
         var detail = new List<string>();
         try
         {
-            await engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, null, port, 6000, ct)
+            var probeLog = Environment.GetEnvironmentVariable("SHADOW_LINK_PODBOR_LOG");
+            await engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir,
+                    string.IsNullOrWhiteSpace(probeLog) ? null : probeLog, port, 6000, ct)
                 .ConfigureAwait(false);
             using var client = CreateProxyClient(port);
 
@@ -155,7 +162,7 @@ internal static class PodborService
             long youtubeBytes = 0;
             try
             {
-                var page = await ProbePageAsync(client, YoutubeUrl, 8000, 8 * 1024 * 1024, ct).ConfigureAwait(false);
+                var page = await ProbePageAsync(client, YoutubeUrl, 6000, 8 * 1024 * 1024, ct).ConfigureAwait(false);
                 youtubeOk = page.ok;
                 youtubeBytes = page.bytes;
                 detail.Add(page.ok ? $"YT {page.bytes / 1024}KB/{page.ms}ms" : $"YT {page.error}");
@@ -167,26 +174,6 @@ internal static class PodborService
             catch (Exception)
             {
                 detail.Add("YT net");
-            }
-
-            bool apiOk = false;
-            var videoUrls = new List<string>();
-            string videoUa = Clients[0].UserAgent;
-            try
-            {
-                var player = await ProbePlayerAsync(client, VideoId, ct).ConfigureAwait(false);
-                apiOk = player.ok;
-                videoUrls = player.urls;
-                if (player.ok) videoUa = player.userAgent;
-                detail.Add(player.ok ? $"API OK ({player.urls.Count} URL)" : $"API {player.detail}");
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                detail.Add("API net");
             }
 
             if (discoverDynamicGgc)
@@ -212,50 +199,83 @@ internal static class PodborService
                 }
             }
 
+            bool apiOk = false;
             bool videoOk = false;
             long videoKbps = 0;
             long videoBytes = 0;
-            if (videoUrls.Count > 0)
+            string apiDetail = "";
+            string lastVideoError = "";
+            int idsTried = 0;
+            int emptyIds = 0;
+            var videoSw = Stopwatch.StartNew();
+            var triedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int vi = 0; vi < VideoIds.Length; vi++)
             {
-                var sw = Stopwatch.StartNew();
-                int tried = 0;
-                string lastVideoError = "";
-                foreach (var rawUrl in videoUrls)
+                if (videoSw.ElapsedMilliseconds >= 28000) break;
+                // Если API вообще не отвечает, остальные videoId бессмысленны.
+                if (vi > 0 && !apiOk && idsTried > 0) break;
+                idsTried++;
+                (bool apiOk, List<(string Url, string UserAgent)> Candidates, string Detail) player;
+                try
                 {
-                    if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
-                    if (sw.ElapsedMilliseconds > 14000 || tried >= 4) break;
-                    tried++;
-                    string url = rawUrl.Contains("range=", StringComparison.Ordinal)
-                        ? rawUrl
-                        : rawUrl + "&range=0-524287";
-                    string vidHost = "";
-                    try { vidHost = new Uri(rawUrl).Host; } catch { }
-                    if (vidHost.Length > 0)
-                        await EnsureHostInMapAsync(hostMapPath, vidHost, extraHosts, ct).ConfigureAwait(false);
-                    var v = await ProbeStreamAsync(client, url, videoUa, 512 * 1024, 6000, 128 * 1024, 24, 13000, ct)
-                        .ConfigureAwait(false);
-                    if (v.bytes > videoBytes)
-                    {
-                        videoBytes = v.bytes;
-                        videoKbps = v.kbps;
-                    }
-                    if (v.ok)
-                    {
-                        videoOk = true;
-                        videoBytes = v.bytes;
-                        videoKbps = v.kbps;
-                        break;
-                    }
-                    if (!string.IsNullOrEmpty(v.error)) lastVideoError = v.error;
+                    player = await ProbePlayerAsync(client, VideoIds[vi], ct).ConfigureAwait(false);
                 }
-                detail.Add(videoOk
-                    ? $"Video OK {videoBytes / 1024}KB {videoKbps}КБ/с"
-                    : $"Video fail {videoBytes / 1024}KB" + (lastVideoError.Length > 0 ? $" ({lastVideoError})" : ""));
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception) { player = (false, new List<(string, string)>(), "net"); }
+
+                if (player.apiOk) apiOk = true;
+                if (apiDetail.Length == 0 && player.Detail.Length > 0) apiDetail = player.Detail;
+                if (player.Candidates.Count == 0)
+                {
+                    emptyIds++;
+                    if (!apiOk || emptyIds >= 2) break;
+                    continue;
+                }
+                emptyIds = 0;
+
+                // По одному URL на каждый уникальный хост: остальные форматы с того же
+                // зависшего GGC-узла всё равно упрутся в тот же таймаут.
+                var perHost = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var cand in player.Candidates)
+                {
+                    if (videoSw.ElapsedMilliseconds >= 28000) break;
+                    string vidHost;
+                    try { vidHost = new Uri(cand.Url).Host.ToLowerInvariant(); } catch { continue; }
+                    if (vidHost.Length == 0 || !perHost.Add(vidHost)) continue;
+                    if (!triedHosts.Add(vidHost)) continue;
+
+                    await EnsureHostInMapAsync(hostMapPath, vidHost, extraHosts, ct).ConfigureAwait(false);
+                    var v = await ProbeStreamAsync(client, cand.Url, cand.UserAgent, 512 * 1024, 4000, 128 * 1024, 24, 12000, ct)
+                        .ConfigureAwait(false);
+                    if (v.bytes > videoBytes) { videoBytes = v.bytes; videoKbps = v.kbps; }
+                    if (v.ok) { videoOk = true; videoBytes = v.bytes; videoKbps = v.kbps; break; }
+                    if (!string.IsNullOrEmpty(v.error)) lastVideoError = $"{vidHost}: {v.error}";
+
+                    // HTTP-ошибка (не таймаут) — пробуем вариант с Range в query.
+                    if (v.error.StartsWith("HTTP", StringComparison.Ordinal) &&
+                        !cand.Url.Contains("range=", StringComparison.Ordinal) &&
+                        videoSw.ElapsedMilliseconds < 27000)
+                    {
+                        var v2 = await ProbeStreamAsync(client, cand.Url + "&range=0-524287", cand.UserAgent, 512 * 1024, 4000, 128 * 1024, 24, 12000, ct)
+                            .ConfigureAwait(false);
+                        if (v2.bytes > videoBytes) { videoBytes = v2.bytes; videoKbps = v2.kbps; }
+                        if (v2.ok) { videoOk = true; videoBytes = v2.bytes; videoKbps = v2.kbps; break; }
+                        if (!string.IsNullOrEmpty(v2.error)) lastVideoError = $"{vidHost}: {v2.error}";
+                    }
+                }
+                if (videoOk) break;
             }
+
+            if (apiDetail.Length > 0)
+                detail.Add((apiOk ? "API OK" : "API fail") + $" ({apiDetail})");
             else
-            {
-                detail.Add("Video skip");
-            }
+                detail.Add(apiOk ? "API OK" : "API fail");
+            detail.Add(videoOk
+                ? $"Video OK {videoBytes / 1024}KB {videoKbps}КБ/с"
+                : $"Video fail {videoBytes / 1024}KB" +
+                  (lastVideoError.Length > 0 ? $" ({lastVideoError})" : "") +
+                  (idsTried > 1 ? $" [{idsTried} видео]" : ""));
 
             long score = (videoOk ? 1_000_000_000L : 0) +
                          (apiOk ? 100_000_000L : 0) +
@@ -353,33 +373,33 @@ internal static class PodborService
         }
     }
 
-    private static async Task<(bool ok, List<string> urls, string userAgent, string detail)> ProbePlayerAsync(
+    private static async Task<(bool apiOk, List<(string Url, string UserAgent)> Candidates, string Detail)> ProbePlayerAsync(
         HttpClient client, string videoId, CancellationToken ct)
     {
         var tasks = Clients.Select(c => TryPlayerClientAsync(client, c, videoId, ct)).ToList();
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);
         var details = new List<string>();
+        var candidates = new List<(string Url, string UserAgent)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        bool apiOk = false;
         foreach (var r in results)
         {
             details.Add($"{r.client.Name}:{r.detail}");
-            if (r.ok && r.urls.Count > 0)
+            if (r.httpOk) apiOk = true;
+            if (!r.ok || r.urls.Count == 0) continue;
+            foreach (var url in r.urls)
             {
-                return (true, r.urls, r.client.UserAgent, r.detail);
+                if (seen.Add(url)) candidates.Add((url, r.client.UserAgent));
             }
         }
-        // Валидный ответ API без ссылок (например, требуется PO Token) всё равно означает,
-        // что youtubei.googleapis.com доступен; но видео проверить нельзя.
-        var reachable = results.FirstOrDefault(r => r.httpOk);
-        if (reachable.httpOk)
-            return (false, new List<string>(), reachable.client.UserAgent, string.Join(", ", details));
-        return (false, new List<string>(), Clients[0].UserAgent, string.Join(", ", details));
+        return (apiOk, candidates, string.Join(", ", details));
     }
 
     private static async Task<(PlayerClient client, bool ok, bool httpOk, List<string> urls, string detail)> TryPlayerClientAsync(
         HttpClient client, PlayerClient pc, string videoId, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(6500);
+        cts.CancelAfter(4500);
         try
         {
             var clientObj = new Dictionary<string, object?>
