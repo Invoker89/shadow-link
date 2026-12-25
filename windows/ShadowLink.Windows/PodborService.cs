@@ -26,12 +26,17 @@ internal static class PodborService
         "https://youtubei.googleapis.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false";
     private const string RedirectorUrl = "https://redirector.googlevideo.com/report_mapping?di=no";
     private const string YoutubeUrl = "https://www.youtube.com/";
-    // Разные videoId дают URLs на разные GGC-хосты: при мёртвом узле (например sn-2oi5h5)
-    // проверка только одного ролика давала ложный «Video fail» у всех стратегий.
-    // jNQXAC9IVRw стоит первым, чтобы рабочий узел (sn-i5h7lnl6) проверялся до исчерпания бюджета.
+    // Разные videoId дают URLs на разные GGC-хосты. Берём выборку и с рабочих кластеров
+    // (i5h7lnl6, h0jelne6/7 — Shorts, i5h7lner/i5heen7s), и с заблокированных у провайдера
+    // (2oi5h5-*), чтобы оценка стратегии отражала реальные видео/Shorts, а не один узел.
     private static readonly string[] VideoIds =
     {
-        "jNQXAC9IVRw", "aqz-KE-bpKQ", "dQw4w9WgXcQ", "M7lc1UVf-VE", "ScMzIvxBSi4",
+        "jNQXAC9IVRw", // sn-i5h7lnl6
+        "7xpppXTU9R4", // sn-h0jelne6 (Shorts)
+        "W4AsghiVyik", // sn-h0jelne7
+        "S-NDSnqxYRE", // sn-i5h7lner / sn-i5heen7s
+        "aqz-KE-bpKQ", // sn-2oi5h5-5j (недоступен)
+        "M7lc1UVf-VE", // sn-2oi5h5-54 (недоступен)
     };
     private const string BrowserUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
@@ -551,7 +556,7 @@ internal static class PodborService
         try
         {
             ips = await DohResolver.ResolveAsync(host, null, ct).ConfigureAwait(false);
-            if (ips.Count == 0)
+            if (ips.Count == 0 && !DohResolver.IsGoogleVideoHost(host))
                 ips = await DohResolver.ResolveWithSystemDnsAsync(host, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)

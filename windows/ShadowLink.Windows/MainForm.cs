@@ -1,8 +1,14 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace ShadowLink.Windows;
+
+internal sealed record PodborHistoryItem(
+    string PackId, string PackTitle, int Index, string Command,
+    bool ApiOk, bool YoutubeOk, bool VideoOk, int HostsOk, int HostsTested,
+    long VideoKbps, long VideoBytes, long Score, string Detail);
 
 internal sealed class MainForm : Form
 {
@@ -23,6 +29,14 @@ internal sealed class MainForm : Form
     private string _lastDpiLogText = "";
     private readonly List<PodborResult> _podborResults = new();
     private StrategyEntry? _selectedEntry;
+
+    private static readonly JsonSerializerOptions PodborHistoryJson = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private static string PodborHistoryPath => Path.Combine(AppPaths.DataDir, "podbor-history.json");
 
     private TabControl _tabs = null!;
 
@@ -79,6 +93,7 @@ internal sealed class MainForm : Form
         foreach (var action in _layoutActions) action();
         PerformLayout();
         LoadSettingsIntoUi();
+        LoadPodborHistory();
         _engine.Output += line => AppendLog("[ciadpi] " + line);
 
         TryRestoreProxyAfterCrash();
@@ -1021,6 +1036,7 @@ internal sealed class MainForm : Form
         _gridPodbor.Rows.Clear();
         ClearPodborSort();
         _podborResults.Clear();
+        ClearPodborHistory();
         UpdatePodborApplyButtons();
         _podborCts = new CancellationTokenSource();
         var ct = _podborCts.Token;
@@ -1099,7 +1115,7 @@ internal sealed class MainForm : Form
         UpdatePodborApplyButtons();
     }
 
-    private void AddPodborResult(PodborResult r)
+    private void AddPodborResult(PodborResult r, bool persist = true)
     {
         if (IsDisposed) return;
         _podborResults.Add(r);
@@ -1123,6 +1139,57 @@ internal sealed class MainForm : Form
             : "Видео не проверялось";
         if (_podborSortColumn != null) ApplyPodborSort();
         UpdatePodborApplyButtons();
+        if (persist) SavePodborHistory();
+    }
+
+    private void SavePodborHistory()
+    {
+        try
+        {
+            AppPaths.EnsureDirectories();
+            var items = _podborResults.Select(r => new PodborHistoryItem(
+                r.Entry.PackId, r.Entry.PackTitle, r.Entry.Index, r.Entry.Command,
+                r.ApiOk, r.YoutubeOk, r.VideoOk, r.HostsOk, r.HostsTested,
+                r.VideoKbps, r.VideoBytes, r.Score, r.Detail)).ToList();
+            var tmp = PodborHistoryPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(items, PodborHistoryJson), new UTF8Encoding(false));
+            File.Move(tmp, PodborHistoryPath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private void ClearPodborHistory()
+    {
+        try
+        {
+            if (File.Exists(PodborHistoryPath)) File.Delete(PodborHistoryPath);
+        }
+        catch { }
+    }
+
+    private void LoadPodborHistory()
+    {
+        try
+        {
+            if (!File.Exists(PodborHistoryPath)) return;
+            var items = JsonSerializer.Deserialize<List<PodborHistoryItem>>(
+                File.ReadAllText(PodborHistoryPath, Encoding.UTF8), PodborHistoryJson);
+            if (items == null || items.Count == 0) return;
+            foreach (var it in items)
+            {
+                if (string.IsNullOrWhiteSpace(it.Command)) continue;
+                var entry = new StrategyEntry(it.PackId ?? "", it.PackTitle ?? "", it.Index, it.Command);
+                var result = new PodborResult(entry, it.ApiOk, it.YoutubeOk, it.VideoOk, it.HostsOk, it.HostsTested,
+                    it.VideoKbps, it.VideoBytes, it.Score, it.Detail ?? "");
+                AddPodborResult(result, persist: false);
+            }
+            if (_podborResults.Count > 0)
+            {
+                _lblPodborStatus.Text = $"Загружена история подбора: {_podborResults.Count} стратегий";
+                UpdatePodborApplyButtons();
+            }
+        }
+        catch { }
     }
 
     private void ClearPodborSort()

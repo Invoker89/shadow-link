@@ -135,6 +135,18 @@ internal static class DohResolver
         IPAddress.TryParse(host.Trim('[', ']'), out _);
 
     /// <summary>
+    /// Хосты GGC/видео YouTube: для них нельзя брать ответ из системного DNS как fallback —
+    /// у провайдера он подменяется (64.233.16x.198), и такой IP в host-map только вредит.
+    /// </summary>
+    public static bool IsGoogleVideoHost(string host)
+    {
+        host = host.Trim().TrimEnd('.').ToLowerInvariant();
+        return host == "googlevideo.com" ||
+               host.EndsWith(".googlevideo.com", StringComparison.Ordinal) ||
+               host.EndsWith(".c.youtube.com", StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Резолвит набор доменов через DoH (с фолбэком на системный DNS) и пишет host-map
     /// в формате "host ip" (по строке на IP), который понимает --host-map в ciadpi.
     /// </summary>
@@ -167,7 +179,7 @@ internal static class DohResolver
             try
             {
                 var ips = await ResolveAsync(h, proxyPort, ct).ConfigureAwait(false);
-                if (ips.Count == 0 && systemDnsFallback)
+                if (ips.Count == 0 && systemDnsFallback && !IsGoogleVideoHost(h))
                     ips = await ResolveWithSystemDnsAsync(h, ct).ConfigureAwait(false);
                 if (ips.Count > 0) map[h] = ips;
             }

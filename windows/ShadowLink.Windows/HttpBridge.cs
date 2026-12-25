@@ -17,7 +17,7 @@ internal sealed class HttpBridge : IAsyncDisposable
     private readonly string? _hostMapPath;
     private readonly bool _warmGooglevideoDoh;
     private readonly Action<string>? _log;
-    private readonly ConcurrentDictionary<string, byte> _warmedHosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _warmTasks = new(StringComparer.OrdinalIgnoreCase);
     // Хосты GGC, которые не отдали данные: до этого времени их CONNECT отклоняется сразу (502).
     private readonly ConcurrentDictionary<string, DateTime> _ggcDeadUntil = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _hostMapLock = new();
@@ -47,6 +47,8 @@ internal sealed class HttpBridge : IAsyncDisposable
     /// <summary>
     /// Перед CONNECT к *.googlevideo.com / *.c.youtube.com резолвит имя через DoH и дописывает IP
     /// в host-map, чтобы ciadpi не брал для динамического GGC-хоста подменённый системный DNS.
+    /// Параллельные CONNECT к одному новому хосту ждут один и тот же DoH-резолв (иначе второй
+    /// CONNECT уходил в движок до записи IP и попадал на подменённый системный DNS).
     /// </summary>
     private async Task WarmHostAsync(string rawHost, CancellationToken ct)
     {
@@ -56,24 +58,47 @@ internal sealed class HttpBridge : IAsyncDisposable
             !(host.EndsWith("googlevideo.com", StringComparison.Ordinal) ||
               host.EndsWith(".c.youtube.com", StringComparison.Ordinal))) return;
         if (IPAddress.TryParse(host, out _)) return;
-        if (!_warmedHosts.TryAdd(host, 0)) return;
+        var lazy = _warmTasks.GetOrAdd(host, h => new Lazy<Task<bool>>(
+            () => ResolveAndAppendHostAsync(h), LazyThreadSafetyMode.ExecutionAndPublication));
+        bool ok;
         try
         {
-            var ips = await DohResolver.ResolveAsync(host, null, ct).ConfigureAwait(false);
-            if (ips.Count == 0) return;
+            ok = await lazy.Value.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            ok = false;
+        }
+        if (!ok)
+            _warmTasks.TryRemove(host, out _);
+    }
+
+    private async Task<bool> ResolveAndAppendHostAsync(string host)
+    {
+        try
+        {
+            var ips = await DohResolver.ResolveAsync(host, null, CancellationToken.None).ConfigureAwait(false);
+            if (ips.Count == 0) return false;
             lock (_hostMapLock)
             {
                 var dir = Path.GetDirectoryName(_hostMapPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                using var fs = new FileStream(_hostMapPath, FileMode.Append, FileAccess.Write,
+                using var fs = new FileStream(_hostMapPath!, FileMode.Append, FileAccess.Write,
                     FileShare.ReadWrite | FileShare.Delete);
                 using var sw = new StreamWriter(fs, new UTF8Encoding(false));
                 foreach (var ip in ips) sw.WriteLine($"{host} {ip}");
                 sw.Flush();
             }
+            return true;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
-        catch { }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool IsGgcMediaHost(string host)
