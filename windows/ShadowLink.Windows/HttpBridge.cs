@@ -17,6 +17,8 @@ internal sealed class HttpBridge : IAsyncDisposable
     private readonly string? _hostMapPath;
     private readonly bool _warmGooglevideoDoh;
     private readonly Action<string>? _log;
+    private readonly Func<int>? _linkNetPortProvider;
+    private readonly ConcurrentDictionary<string, byte> _linkNetLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _warmTasks = new(StringComparer.OrdinalIgnoreCase);
     // Хосты GGC, которые не отдали данные: до этого времени их CONNECT отклоняется сразу (502).
     private readonly ConcurrentDictionary<string, DateTime> _ggcDeadUntil = new(StringComparer.OrdinalIgnoreCase);
@@ -35,13 +37,14 @@ internal sealed class HttpBridge : IAsyncDisposable
     public string ListenAddress => $"127.0.0.1:{Port}";
 
     public HttpBridge(int listenPort, int socksPort, string? hostMapPath = null, bool warmGooglevideoDoh = false,
-        Action<string>? log = null)
+        Action<string>? log = null, Func<int>? linkNetPortProvider = null)
     {
         Port = listenPort;
         _socksPort = socksPort;
         _hostMapPath = hostMapPath;
         _warmGooglevideoDoh = warmGooglevideoDoh;
         _log = log;
+        _linkNetPortProvider = linkNetPortProvider;
     }
 
     /// <summary>
@@ -110,6 +113,22 @@ internal sealed class HttpBridge : IAsyncDisposable
             if (!char.IsDigit(host[i])) return false;
         return host.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase) ||
                host.EndsWith(".c.youtube.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Хосты YouTube, которые при включённой маршрутизации идут через Link NET целиком
+    /// (страница, API и видео с одного выходного IP, чтобы подпись googlevideo совпадала).
+    /// </summary>
+    private static bool IsYouTubeTunnelHost(string host)
+    {
+        host = host.TrimEnd('.').ToLowerInvariant();
+        return host == "youtube.com" || host.EndsWith(".youtube.com", StringComparison.Ordinal) ||
+               host == "youtu.be" || host.EndsWith(".youtu.be", StringComparison.Ordinal) ||
+               host == "youtube-nocookie.com" || host.EndsWith(".youtube-nocookie.com", StringComparison.Ordinal) ||
+               host == "googlevideo.com" || host.EndsWith(".googlevideo.com", StringComparison.Ordinal) ||
+               host.Equals("youtubei.googleapis.com", StringComparison.Ordinal) ||
+               host == "ytimg.com" || host.EndsWith(".ytimg.com", StringComparison.Ordinal) ||
+               host.EndsWith(".c.youtube.com", StringComparison.Ordinal);
     }
 
     private bool IsGgcDead(string host) =>
@@ -190,6 +209,19 @@ internal sealed class HttpBridge : IAsyncDisposable
             var (host, port) = SplitHostPort(target, 443);
             if (host.Length == 0) return;
             host = host.Trim().TrimEnd('.').ToLowerInvariant();
+            int linkNetPort = _linkNetPortProvider?.Invoke() ?? 0;
+            if (linkNetPort > 0 && IsYouTubeTunnelHost(host))
+            {
+                if (_linkNetLogged.TryAdd(host, 0))
+                    _log?.Invoke($"Мост: {host} → Link NET (127.0.0.1:{linkNetPort}).");
+                using var tunneled = await ConnectViaSocksAsync(host, port, ct, linkNetPort).ConfigureAwait(false);
+                await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\nProxy-Agent: ShadowLink\r\n\r\n"), ct)
+                    .ConfigureAwait(false);
+                if (rest.Length > 0)
+                    await tunneled.GetStream().WriteAsync(rest, ct).ConfigureAwait(false);
+                await RelayAsync(client, tunneled, ct).ConfigureAwait(false);
+                return;
+            }
             await WarmHostAsync(host, ct).ConfigureAwait(false);
             bool ggcHost = IsGgcMediaHost(host);
             if (ggcHost && IsGgcDead(host))
@@ -320,12 +352,12 @@ internal sealed class HttpBridge : IAsyncDisposable
         return -1;
     }
 
-    private async Task<TcpClient> ConnectViaSocksAsync(string host, int port, CancellationToken ct)
+    private async Task<TcpClient> ConnectViaSocksAsync(string host, int port, CancellationToken ct, int? socksPort = null)
     {
         var tcp = new TcpClient { NoDelay = true };
         try
         {
-            await tcp.ConnectAsync(IPAddress.Loopback, _socksPort, ct).ConfigureAwait(false);
+            await tcp.ConnectAsync(IPAddress.Loopback, socksPort ?? _socksPort, ct).ConfigureAwait(false);
             var s = tcp.GetStream();
             await s.WriteAsync(new byte[] { 5, 1, 0 }, ct).ConfigureAwait(false);
             var greeting = new byte[2];

@@ -35,6 +35,18 @@ internal static class AppPaths
     public static string SettingsPath { get; } = Path.Combine(DataDir, "settings.json");
     public static string HostMapPath { get; } = Path.Combine(DataDir, "hostmap.txt");
     public static string ErrorLogPath { get; } = Path.Combine(LogsDir, "error.log");
+    public static string LinkNetDir { get; } = Path.Combine(DataDir, "linknet");
+    public static string LinkNetNodesPath { get; } = Path.Combine(DataDir, "linknet-nodes.json");
+
+    public static string LinkNetCorePath
+    {
+        get
+        {
+            var inEngine = Path.Combine(BaseDir, "engine", "mihomo.exe");
+            if (File.Exists(inEngine)) return inEngine;
+            return Path.Combine(BaseDir, "mihomo.exe");
+        }
+    }
 
     public static string EnginePath
     {
@@ -65,6 +77,9 @@ internal sealed class AppSettings
     public List<string> SelectedSiteLists { get; set; } = new() { "youtube", "googlevideo", "general" };
     public List<string> PodborPacks { get; set; } = new() { StrategyPacks.Base };
     public bool PodborDynamicGgc { get; set; } = true;
+    public int LinkNetPort { get; set; } = 10808;
+    public string LinkNetNodeName { get; set; } = "";
+    public bool LinkNetVideoRouting { get; set; } = true;
     public bool CrashRestorePending { get; set; }
     public bool SavedProxyEnabled { get; set; }
     public string SavedProxyServer { get; set; } = "";
@@ -97,6 +112,9 @@ internal sealed class AppSettings
         if (SocksPort is < 1024 or > 65535) SocksPort = 1080;
         if (HttpPort is < 1024 or > 65535) HttpPort = 8081;
         if (string.IsNullOrWhiteSpace(Sni)) Sni = "www.google.com";
+        if (LinkNetPort is < 1024 or > 65535 || LinkNetPort == SocksPort || LinkNetPort == HttpPort)
+            LinkNetPort = 10808 == SocksPort || 10808 == HttpPort ? 20808 : 10808;
+        LinkNetNodeName ??= "";
         SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
         if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);
         PodborPacks = PodborPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();

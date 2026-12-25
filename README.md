@@ -5,7 +5,7 @@
 - **DPI · Shadow** — обход DPI-блокировок на ядре `ciadpi` (`byedpi`): desync-стратегии fake/split/oob, DoH, локальный VPN/прокси, «Подбор стратегий» и логи трафика.
 - **Туннель · Link NET** — туннель для сайтов и сервисов, недоступных по IP: VLESS Reality, VMess, MASQUE, WARP/Opera, DNS-туннели, split tunneling и виртуальный DNS внутри TUN.
 
-На Android оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране; дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket. Для Windows пока доступен первый этап — **DPI · Shadow** (локальный SOCKS/HTTP-прокси и системный прокси Windows); Link NET для Windows запланирован следующим этапом.
+На Android оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране; дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket. На Windows доступны **DPI · Shadow** и первый этап **Link NET** — вкладка «Туннель · Link NET» с ядром Mihomo, публичным списком узлов, проверкой узла и маршрутизацией YouTube/видео через выбранный узел; TUN/WinDivert для остальных приложений — следующий шаг.
 
 ## Основа проекта
 
@@ -29,7 +29,7 @@ Shadow Link основан на двух открытых проектах:
 - **Watchdog:** мелкие зависшие `googlevideo`-соединения (<64 КБ) закрываются после 10 с простоя; уже отдавшие данные потоки (>=64 КБ) не обрываются по таймауту.
 - **TG WS:** локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
 
-### DPI · Shadow для Windows (0.1.6)
+### DPI · Shadow для Windows (0.2.0)
 
 - Отдельное приложение `ShadowLink.exe` (WinForms, .NET 8, self-contained) в папке `windows/`: запуск/остановка `ciadpi.exe`, выбор стратегии из наборов **Zapret2 / Основной / Резерв / DreddTV**, редактирование команды, подстановка `{blob:...}`, `{sni}` и путей к blob-файлам.
 - Локальный **SOCKS5-прокси** (`ciadpi.exe`) + встроенный **HTTP-прокси** (CONNECT и обычный HTTP → SOCKS5); кнопка включает **системный прокси Windows** и восстанавливает прежние настройки при остановке/закрытии.
@@ -38,7 +38,16 @@ Shadow Link основан на двух открытых проектах:
 - **«Подбор стратегий»** на Windows: проверка YouTube, InnerTube API (`youtubei.googleapis.com`), Range-загрузки видео с `googlevideo` (выборка videoId с рабочих кластеров, включая Shorts `sn-h0jelne6/7`, и с заблокированных `sn-2oi5h5`; каждый уникальный GGC-хост из кандидатов: в таблице столбец «Хосты» `OK/всего`, частичный успех ранжируется ниже полного, в «Деталях» первыми идут рабочие и недоступные хосты), динамическое обнаружение GGC-узла через `redirector.googlevideo.com/report_mapping`; сортировка результатов кликом по заголовку столбца; лучшую/выбранную стратегию можно применить одной кнопкой. **История подбора сохраняется** в `%LOCALAPPDATA%\ShadowLink\podbor-history.json` после каждой стратегии и загружается при следующем запуске (новая кнопка «Запустить подбор» начинает новую историю). Если ни одна стратегия не проходит все хосты, «Подбор» пишет в журнал, что часть GGC-узлов недоступна у провайдера.
 - **Логи:** журнал приложения и `%LOCALAPPDATA%\ShadowLink\logs\dpi-traffic.log` с обновлением в реальном времени.
 - Ограничение этапа: системный прокси охватывает браузеры и приложения, использующие настройки прокси Windows; приложения, работающие напрямую через TUN/VPN, требуют следующего этапа (TUN/WinDivert) или ручного указания SOCKS `127.0.0.1:1080`.
-- **Ограничение GGC-узлов (важно для видео):** YouTube назначает роликам конкретные узлы `rr*---sn-*` (и ссылка подписана на узел; у части роликов узел может меняться между запросами). Часть GGC-диапазонов (например `sn-2oi5h5`, `sn-aj5goc`, `sn-aj5go5`, `sn-u1i5h5`, `sn-2oh0j5`, `sn-ajh0j5`, `sn-h0jeenek`) у провайдера недоступна на уровне IP/TLS — DPI-стратегия это не обходит, подмена узла даёт `400/403` или редирект на такой же недоступный узел. Играют ролики/Shorts, назначенные на доступные узлы (`sn-i5h7lnl6`, `sn-h0jelne6/7`, `sn-i5h7lner`, `sn-i5heen7s/z` и т.п.); «Подбор» показывает долю доступных хостов и предупреждает об этом. Для недоступных узлов нужен VPN/прокси (смена IP-выхода; на Windows — следующий этап TUN/WinDivert).
+- **Ограничение GGC-узлов (важно для видео):** YouTube назначает роликам конкретные узлы `rr*---sn-*` (и ссылка подписана на узел; у части роликов узел может меняться между запросами). Часть GGC-диапазонов (например `sn-2oi5h5`, `sn-aj5goc`, `sn-aj5go5`, `sn-u1i5h5`, `sn-2oh0j5`, `sn-ajh0j5`, `sn-h0jeenek`) у провайдера недоступна на уровне IP/TLS — DPI-стратегия это не обходит, подмена узла даёт `400/403` или редирект на такой же недоступный узел. Играют ролики/Shorts, назначенные на доступные узлы (`sn-i5h7lnl6`, `sn-h0jelne6/7`, `sn-i5h7lner`, `sn-i5heen7s/z` и т.п.); «Подбор» показывает долю доступных хостов и предупреждает об этом. Для видео на заблокированных узлах включите **Link NET** (вкладка «Туннель · Link NET»), выберите рабочий узел и оставьте галочку маршрутизации YouTube.
+
+### Туннель · Link NET для Windows (0.2.0)
+
+- Вкладка **«Туннель · Link NET»** в `ShadowLink.exe`: публичный список узлов Link NET (загрузка с обновлением и кэш в `%LOCALAPPDATA%\ShadowLink\linknet-nodes.json`), выбор узла (VLESS Reality, Shadowsocks, Hysteria/Hysteria2, AnyTLS, SOCKS5), локальный SOCKS5/HTTP на `127.0.0.1` (порт по умолчанию 10808).
+- Ядро туннеля — `mihomo.exe` (Mihomo v1.19.36, GPL-3.0) в `engine/` рядом с `ciadpi.exe`; CI скачивает закреплённую версию и проверяет SHA-256, приложение запускает ядро без окна и останавливает при выходе.
+- **«Проверить узел»:** выходной IP, доступность InnerTube API (`youtubei.googleapis.com`) и реальная загрузка 256 КБ видео с `googlevideo`; показывает скорость и узел GGC, чтобы выбрать рабочий узел из списка.
+- **Маршрутизация YouTube через Link NET:** при включённой галочке HTTP-мост направляет `youtube.com`/`youtu.be`/`youtube-nocookie.com`, `youtubei.googleapis.com`, `ytimg.com`, `googlevideo.com` и `*.c.youtube.com` через локальный SOCKS Link NET. Страница, API и видео идут с одного выходного IP, поэтому ссылки `googlevideo` подписаны под тот же IP и видео играют даже на заблокированных провайдером GGC-кластерах. При остановленном Link NET YouTube снова идёт через DPI; остальной трафик браузера продолжает идти через DPI/системный прокси.
+- Ограничение этапа: маршрутизация работает для браузеров и приложений, использующих системный прокси Windows; TUN/WinDivert для остальных приложений — следующий шаг.
+- Split tunneling/виртуальный DNS и остальные режимы Android-версии Link NET (MASQUE, WARP, Opera, DNS-туннели) в Windows-версию пока не переносились.
 
 ### Туннель · Link NET
 
@@ -49,7 +58,7 @@ Shadow Link основан на двух открытых проектах:
 
 ## Сборка
 
-Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.1.6-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
+Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.2.0-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
 
 Локально Android:
 
@@ -76,7 +85,9 @@ dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -
   --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -o dist\windows\app
 Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe
-Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.6-windows-x64.zip
+# 3. Ядро Link NET для Windows: mihomo.exe v1.19.36 в windows\engine (в CI скачивается автоматически)
+Copy-Item windows\engine\mihomo.exe dist\windows\app\engine\mihomo.exe
+Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.2.0-windows-x64.zip
 ```
 
 ## Структура
@@ -94,6 +105,7 @@ Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.1.
 
 - **ByeByeDPI** — [romanvht/ByeByeDPI](https://github.com/romanvht/ByeByeDPI), **GPL-3.0-or-later**.
 - **NOVA** — [confeden/Nova-Android](https://github.com/confeden/Nova-Android), **GPL-3.0**.
+- **Mihomo** — [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo), **GPL-3.0** (ядро туннеля Windows Link NET, `mihomo.exe` v1.19.36).
 - **byedpi / ciadpi** — [hufrea/byedpi](https://github.com/hufrea/byedpi), **MIT**.
 - **Zapret2** — идеи и техники [bol-van/zapret](https://github.com/bol-van/zapret), **MIT**.
 - **Igareck** — компоненты под **GPL-3.0-or-later**.

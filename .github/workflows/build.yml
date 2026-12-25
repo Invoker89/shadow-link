@@ -129,6 +129,22 @@ jobs:
             -lws2_32 -lmswsock
           ./windows/engine/ciadpi.exe --version
 
+      - name: Download Link NET core (Mihomo for Windows)
+        shell: pwsh
+        run: |
+          $ver = 'v1.19.36'
+          $url = "https://github.com/MetaCubeX/mihomo/releases/download/$ver/mihomo-windows-amd64-compatible-$ver.zip"
+          Invoke-WebRequest -Uri $url -OutFile mihomo.zip
+          $sha = (Get-FileHash mihomo.zip -Algorithm SHA256).Hash
+          if ($sha -ne 'DB4F54DE11EBC2E8DCFEB1FE5BEE722A4CDCAFE66C5F79FC652A55AD98911609') {
+            throw "mihomo zip hash mismatch: $sha"
+          }
+          Expand-Archive mihomo.zip -DestinationPath mihomo-dl -Force
+          $exe = Get-ChildItem mihomo-dl -Recurse -Filter *.exe | Select-Object -First 1
+          Copy-Item $exe.FullName windows\engine\mihomo.exe -Force
+          & windows\engine\mihomo.exe -v
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Publish Windows app
         shell: pwsh
         run: |
@@ -140,6 +156,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist\windows\app\engine | Out-Null
           Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe -Force
+          Copy-Item windows\engine\mihomo.exe dist\windows\app\engine\mihomo.exe -Force
           Compress-Archive -Path 'dist\windows\app\*' -DestinationPath "dist\shadow-link-$ver-windows-x64.zip" -Force
           Get-ChildItem dist | Select-Object Name, Length
 

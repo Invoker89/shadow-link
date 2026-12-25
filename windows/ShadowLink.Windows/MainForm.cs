@@ -73,6 +73,21 @@ internal sealed class MainForm : Form
     private string? _podborSortColumn;
     private bool _podborSortAscending = true;
 
+    // Link NET tab
+    private readonly LinkNetController _linkNet = new();
+    private List<LinkNetNode> _linkNetNodes = new();
+    private DataGridView _gridLinkNet = null!;
+    private NumericUpDown _numLinkNetPort = null!;
+    private CheckBox _chkLinkNetVideo = null!;
+    private Button _btnLinkNetRefresh = null!;
+    private Button _btnLinkNetTest = null!;
+    private Button _btnLinkNetStart = null!;
+    private Button _btnLinkNetStop = null!;
+    private Label _lblLinkNetStatus = null!;
+    private CancellationTokenSource? _linkNetTestCts;
+    private bool _linkNetBusy;
+    private string _linkNetProbeSummary = "";
+
     public MainForm()
     {
         AppPaths.EnsureDirectories();
@@ -94,6 +109,7 @@ internal sealed class MainForm : Form
         PerformLayout();
         LoadSettingsIntoUi();
         LoadPodborHistory();
+        LoadLinkNetCache();
         _engine.Output += line => AppendLog("[ciadpi] " + line);
 
         TryRestoreProxyAfterCrash();
@@ -108,6 +124,13 @@ internal sealed class MainForm : Form
             RefreshDpiLog(force: true);
             AppendLog("Shadow Link для Windows запущен. Выберите стратегию и нажмите «Запустить».");
             AppendLog($"Движок: {AppPaths.EnginePath}");
+            try
+            {
+                bool stale = !File.Exists(AppPaths.LinkNetNodesPath) ||
+                             (DateTime.UtcNow - File.GetLastWriteTimeUtc(AppPaths.LinkNetNodesPath)).TotalHours > 6;
+                if (stale) _ = RefreshLinkNetNodesAsync(auto: true);
+            }
+            catch { }
         };
     }
 
@@ -207,6 +230,7 @@ internal sealed class MainForm : Form
         Controls.Add(_tabs);
         _tabs.TabPages.Add(BuildDpiTab());
         _tabs.TabPages.Add(BuildPodborTab());
+        _tabs.TabPages.Add(BuildLinkNetTab());
     }
 
     // ============================ DPI TAB ============================
@@ -676,6 +700,352 @@ internal sealed class MainForm : Form
         return page;
     }
 
+    // ============================ LINK NET TAB ============================
+
+    private TabPage BuildLinkNetTab()
+    {
+        var page = new TabPage("Туннель · Link NET") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 186));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var top = new GroupBox
+        {
+            Text = "Туннель · Link NET (VLESS Reality, Shadowsocks, Hysteria2, AnyTLS, SOCKS5)",
+            Dock = DockStyle.Fill, Padding = new Padding(8),
+        };
+        var lblPort = new Label { Text = "Порт локального прокси:", Location = new Point(12, 30), AutoSize = true };
+        _numLinkNetPort = new NumericUpDown
+        {
+            Location = new Point(186, 26), Size = new Size(84, 26), Minimum = 1024, Maximum = 65535, Value = 10808,
+        };
+        _numLinkNetPort.ValueChanged += (_, _) => { if (!_loadingUi) CollectSettingsFromUi(); };
+        var lblPortHint = new Label
+        {
+            Text = "127.0.0.1 · SOCKS5/HTTP", Location = new Point(280, 30), AutoSize = true,
+            ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        _chkLinkNetVideo = new CheckBox
+        {
+            Text = "YouTube (youtube.com, googlevideo, youtubei) через Link NET",
+            Location = new Point(12, 62), AutoSize = true, Checked = true,
+        };
+        _chkLinkNetVideo.CheckedChanged += (_, _) => { if (!_loadingUi) CollectSettingsFromUi(); };
+
+        _btnLinkNetRefresh = new Button
+        {
+            Text = "↻ Обновить список", Location = new Point(12, 96), Size = new Size(152, 34),
+        };
+        _btnLinkNetRefresh.Click += async (_, _) => await RefreshLinkNetNodesAsync(auto: false);
+        _btnLinkNetTest = new Button
+        {
+            Text = "Проверить узел", Location = new Point(172, 96), Size = new Size(126, 34),
+        };
+        _btnLinkNetTest.Click += async (_, _) => await TestLinkNetAsync();
+        _btnLinkNetStart = new Button
+        {
+            Text = "▶  Запустить Link NET", Location = new Point(306, 96), Size = new Size(170, 34),
+            BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+        };
+        _btnLinkNetStart.FlatAppearance.BorderSize = 0;
+        _btnLinkNetStart.Click += async (_, _) => await StartLinkNetAsync();
+        _btnLinkNetStop = new Button
+        {
+            Text = "■  Остановить", Location = new Point(484, 96), Size = new Size(112, 34), Enabled = false,
+        };
+        _btnLinkNetStop.Click += (_, _) => StopLinkNetFromUi();
+        _lblLinkNetStatus = new Label
+        {
+            Text = "Готов", Location = new Point(606, 68), Size = new Size(420, 24),
+            AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
+        };
+        var hint = new Label
+        {
+            Text = "Выберите узел в таблице. «Проверить узел» проверяет выходной IP, API YouTube и загрузку 256 КБ видео. " +
+                   "Для маршрутизации видео через туннель должен быть запущен DPI-мост.",
+            Location = new Point(12, 140), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
+            AutoEllipsis = true,
+        };
+        top.Controls.AddRange(new Control[]
+        {
+            lblPort, _numLinkNetPort, lblPortHint, _chkLinkNetVideo,
+            _btnLinkNetRefresh, _btnLinkNetTest, _btnLinkNetStart, _btnLinkNetStop, _lblLinkNetStatus, hint,
+        });
+
+        void LayoutLinkNetTop()
+        {
+            int Sc(int v) => (int)Math.Round(v * _uiScale);
+            int x = Math.Max(Sc(12), top.ClientSize.Width - Sc(8) - Sc(420));
+            _lblLinkNetStatus.Bounds = new Rectangle(x, Sc(68), Sc(420), Sc(24));
+        }
+        top.Layout += (_, _) => LayoutLinkNetTop();
+        _layoutActions.Add(LayoutLinkNetTop);
+
+        _gridLinkNet = new DataGridView
+        {
+            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            AllowUserToResizeRows = false, RowHeadersVisible = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+            BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle, AutoGenerateColumns = false,
+            EnableHeadersVisualStyles = false, ColumnHeadersHeight = 42,
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            RowTemplate = { Height = 24 }, Font = new Font("Segoe UI", 9f),
+        };
+        _gridLinkNet.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 238, 245);
+        _gridLinkNet.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnName", HeaderText = "Узел", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            FillWeight = 100, MinimumWidth = 240,
+        });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnType", HeaderText = "Тип", Width = 86 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnServer", HeaderText = "Сервер", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            FillWeight = 70, MinimumWidth = 180,
+        });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnPort", HeaderText = "Порт", Width = 64 });
+        foreach (DataGridViewColumn c in _gridLinkNet.Columns)
+            c.SortMode = DataGridViewColumnSortMode.NotSortable;
+        _gridLinkNet.SelectionChanged += (_, _) => OnLinkNetSelectionChanged();
+        _gridLinkNet.CellDoubleClick += async (_, e) =>
+        {
+            if (e.RowIndex >= 0 && !_linkNet.IsRunning && !_linkNetBusy) await StartLinkNetAsync();
+        };
+
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_gridLinkNet, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    private void LoadLinkNetCache()
+    {
+        _linkNetNodes = LinkNetFeed.LoadCache();
+        PopulateLinkNetGrid(_settings.LinkNetNodeName);
+    }
+
+    private LinkNetNode? GetSelectedLinkNetNode()
+    {
+        if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return null;
+        if (_gridLinkNet.SelectedRows.Count > 0 && _gridLinkNet.SelectedRows[0].Tag is LinkNetNode n) return n;
+        if (_gridLinkNet.CurrentRow?.Tag is LinkNetNode cur) return cur;
+        return null;
+    }
+
+    private void PopulateLinkNetGrid(string? selectName)
+    {
+        _loadingUi = true;
+        try
+        {
+            _gridLinkNet.Rows.Clear();
+            foreach (var node in _linkNetNodes)
+            {
+                int idx = _gridLinkNet.Rows.Add(node.Name, node.Type, node.Server, node.Port);
+                _gridLinkNet.Rows[idx].Tag = node;
+            }
+            DataGridViewRow? target = null;
+            if (!string.IsNullOrWhiteSpace(selectName))
+            {
+                foreach (DataGridViewRow row in _gridLinkNet.Rows)
+                {
+                    if (row.Tag is LinkNetNode nn &&
+                        nn.Name.Equals(selectName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = row;
+                        break;
+                    }
+                }
+            }
+            if (target == null && _gridLinkNet.Rows.Count > 0) target = _gridLinkNet.Rows[0];
+            if (target != null)
+            {
+                target.Selected = true;
+                _gridLinkNet.CurrentCell = target.Cells[0];
+            }
+        }
+        finally
+        {
+            _loadingUi = false;
+        }
+        _linkNetProbeSummary = "";
+        UpdateLinkNetUi();
+    }
+
+    private void OnLinkNetSelectionChanged()
+    {
+        if (_loadingUi) return;
+        _linkNetProbeSummary = "";
+        var node = GetSelectedLinkNetNode();
+        if (node != null) _settings.LinkNetNodeName = node.Name;
+        UpdateLinkNetUi();
+    }
+
+    private void UpdateLinkNetUi()
+    {
+        if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return;
+        bool running = _linkNet.IsRunning;
+        var node = GetSelectedLinkNetNode();
+        _btnLinkNetRefresh!.Enabled = !_linkNetBusy && !running;
+        _btnLinkNetTest!.Enabled = !_linkNetBusy && node != null;
+        _btnLinkNetStart!.Enabled = !_linkNetBusy && !running && node != null;
+        _btnLinkNetStop!.Enabled = !_linkNetBusy && running;
+        _gridLinkNet.Enabled = !_linkNetBusy && !running;
+        _numLinkNetPort!.Enabled = !_linkNetBusy && !running;
+        if (_linkNetBusy) return;
+        if (running)
+            _lblLinkNetStatus!.Text = $"Link NET запущен · 127.0.0.1:{_linkNet.Port}";
+        else if (_linkNetProbeSummary.Length > 0)
+            _lblLinkNetStatus!.Text = _linkNetProbeSummary;
+        else if (node != null)
+            _lblLinkNetStatus!.Text = $"Выбран: {node.Name}";
+        else
+            _lblLinkNetStatus!.Text = _linkNetNodes.Count > 0 ? "Готов" : "Список узлов не загружен";
+    }
+
+    private async Task RefreshLinkNetNodesAsync(bool auto)
+    {
+        if (_linkNetBusy || _linkNet.IsRunning) return;
+        if (!auto)
+        {
+            _linkNetBusy = true;
+            _lblLinkNetStatus!.Text = "Загрузка списка узлов…";
+            UpdateLinkNetUi();
+        }
+        try
+        {
+            var nodes = await LinkNetFeed.FetchAsync(auto ? null : AppendLog, CancellationToken.None);
+            string? selected = GetSelectedLinkNetNode()?.Name ?? _settings.LinkNetNodeName;
+            _linkNetNodes = nodes;
+            PopulateLinkNetGrid(selected);
+            if (!auto) AppendLog($"Список Link NET обновлён: {nodes.Count} узлов.");
+        }
+        catch (Exception ex)
+        {
+            if (!auto)
+            {
+                AppendLog("Link NET: " + ex.Message);
+                MessageBox.Show(this, ex.Message, "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (_linkNetNodes.Count == 0)
+                AppendLog("Link NET: список узлов пока не загружен — нажмите «Обновить список» во вкладке Link NET.");
+        }
+        finally
+        {
+            if (!auto)
+            {
+                _linkNetBusy = false;
+                UpdateLinkNetUi();
+            }
+        }
+    }
+
+    private async Task StartLinkNetAsync()
+    {
+        if (_linkNetBusy || _linkNet.IsRunning) return;
+        var node = GetSelectedLinkNetNode();
+        if (node == null)
+        {
+            MessageBox.Show(this, "Выберите узел Link NET в таблице.", "Link NET",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        int port = (int)_numLinkNetPort.Value;
+        if (port == (int)_numSocksPort.Value || port == (int)_numHttpPort.Value)
+        {
+            MessageBox.Show(this, "Порт Link NET должен отличаться от SOCKS/HTTP портов DPI.", "Link NET",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        CollectSettingsFromUi();
+        _settings.Save();
+        _linkNetBusy = true;
+        _linkNetProbeSummary = "";
+        _lblLinkNetStatus!.Text = "Запуск Link NET…";
+        UpdateLinkNetUi();
+        AppendLog($"Link NET: запускаю узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…");
+        try
+        {
+            await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None);
+            AppendLog($"Link NET запущен: 127.0.0.1:{port}, узел {node.Name}. " +
+                      (_settings.LinkNetVideoRouting
+                          ? "Трафик YouTube/видео пойдёт через туннель."
+                          : "Маршрутизация YouTube через Link NET выключена."));
+            if (_settings.LinkNetVideoRouting && !_running)
+                AppendLog("Link NET: DPI-мост сейчас не запущен — запустите DPI (вкладка «DPI · Shadow»), чтобы браузер пошёл через Link NET.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Link NET: ошибка запуска: " + ex.Message);
+            MessageBox.Show(this, ex.Message, "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _linkNetBusy = false;
+            UpdateLinkNetUi();
+        }
+    }
+
+    private void StopLinkNetFromUi()
+    {
+        if (_linkNetBusy) return;
+        bool was = _linkNet.IsRunning;
+        _linkNet.Stop();
+        _linkNetProbeSummary = "";
+        if (was) AppendLog("Link NET остановлен.");
+        UpdateLinkNetUi();
+    }
+
+    private async Task TestLinkNetAsync()
+    {
+        if (_linkNetBusy || _linkNetTestCts != null) return;
+        var node = GetSelectedLinkNetNode();
+        if (node == null)
+        {
+            MessageBox.Show(this, "Выберите узел Link NET в таблице.", "Link NET",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        CollectSettingsFromUi();
+        _settings.Save();
+        var cts = new CancellationTokenSource();
+        _linkNetTestCts = cts;
+        _linkNetBusy = true;
+        _lblLinkNetStatus!.Text = "Проверка узла Link NET…";
+        UpdateLinkNetUi();
+        AppendLog($"Link NET: проверяю узел {node.Name}…");
+        try
+        {
+            var r = await LinkNetProbe.TestNodeAsync(node, cts.Token);
+            string full = (r.Ok ? "Узел Link NET работает: " : "Узел Link NET не прошёл проверку: ") + r.Detail;
+            AppendLog("Link NET: " + full);
+            _linkNetProbeSummary = r.Ok ? $"Узел OK · {r.Kbps} КБ/с" : (r.ApiOk ? "Видео не пошло" : "Узел не подходит");
+            if (!IsDisposed)
+                MessageBox.Show(this, full, "Проверка узла Link NET", MessageBoxButtons.OK,
+                    r.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Link NET: проверка отменена.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Link NET: ошибка проверки: " + ex.Message);
+        }
+        finally
+        {
+            if (ReferenceEquals(_linkNetTestCts, cts)) _linkNetTestCts = null;
+            cts.Dispose();
+            _linkNetBusy = false;
+            UpdateLinkNetUi();
+        }
+    }
+
     // ============================ SETTINGS / UI ============================
 
     private void LoadSettingsIntoUi()
@@ -691,6 +1061,8 @@ internal sealed class MainForm : Form
             foreach (var kv in _packChecks) kv.Value.Checked = _settings.SelectedPacks.Contains(kv.Key);
             foreach (var kv in _podborChecks) kv.Value.Checked = _settings.PodborPacks.Contains(kv.Key);
             _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
+            _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+            _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
 
             for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
             {
@@ -714,6 +1086,10 @@ internal sealed class MainForm : Form
         _settings.SelectedPacks = _packChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
         _settings.PodborPacks = _podborChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
         _settings.PodborDynamicGgc = _chkPodborGgc.Checked;
+        _settings.LinkNetPort = (int)_numLinkNetPort.Value;
+        _settings.LinkNetVideoRouting = _chkLinkNetVideo.Checked;
+        var linkNetNode = GetSelectedLinkNetNode();
+        if (linkNetNode != null) _settings.LinkNetNodeName = linkNetNode.Name;
         _settings.SelectedSiteLists = new List<string>();
         for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
         {
@@ -799,6 +1175,12 @@ internal sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
+        if (_linkNet.IsRunning && (socksPort == _linkNet.Port || httpPort == _linkNet.Port))
+        {
+            MessageBox.Show(this, $"Порты DPI не должны совпадать с портом запущенного Link NET ({_linkNet.Port}).",
+                "Shadow Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
         return true;
     }
 
@@ -874,7 +1256,8 @@ internal sealed class MainForm : Form
             _lblEngineStatus.Text = "Запуск движка…";
             await _engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, AppPaths.DpiLogPath, socksPort, 8000, ct);
 
-            _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked, AppendLog);
+            _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked, AppendLog,
+                () => _settings.LinkNetVideoRouting && _linkNet.IsRunning ? _linkNet.Port : 0);
             try
             {
                 _bridge.Start();
@@ -1400,8 +1783,10 @@ internal sealed class MainForm : Form
     {
         try { _podborCts?.Cancel(); } catch { }
         try { _operationCts?.Cancel(); } catch { }
+        try { _linkNetTestCts?.Cancel(); } catch { }
         try { _engine.Stop(); } catch { }
         try { _bridge?.DisposeAsync().AsTask().Wait(1500); } catch { }
+        try { _linkNet.Stop(); } catch { }
         try { RestoreProxyIfNeeded(); } catch { }
         try
         {
