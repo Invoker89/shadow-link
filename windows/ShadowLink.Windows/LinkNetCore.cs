@@ -162,20 +162,39 @@ internal sealed class LinkNetController : IDisposable
     private readonly object _sync = new();
     private readonly StringBuilder _output = new();
     private Process? _process;
+    private string? _workDir;
     private volatile bool _isRunning;
     private volatile int _port;
+    private int _ctlPort;
+
+    private static readonly object PortLock = new();
+    private static readonly HashSet<int> ReservedPorts = new();
 
     public bool IsRunning => _isRunning;
     public int Port => _port;
     public string ActiveNodeName { get; private set; } = "";
 
-    public static int FindFreePort()
+    /// <summary>Выделяет свободный локальный порт и держит его в резерве до ReleaseFreePort.</summary>
+    public static int ReserveFreePort()
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        int port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
+        lock (PortLock)
+        {
+            for (int attempt = 0; attempt < 30; attempt++)
+            {
+                var l = new TcpListener(IPAddress.Loopback, 0);
+                l.Start();
+                int port = ((IPEndPoint)l.LocalEndpoint).Port;
+                l.Stop();
+                if (ReservedPorts.Add(port)) return port;
+            }
+        }
+        throw new InvalidOperationException("Не удалось выделить свободный локальный порт.");
+    }
+
+    public static void ReleaseFreePort(int port)
+    {
+        if (port <= 0) return;
+        lock (PortLock) ReservedPorts.Remove(port);
     }
 
     public static bool IsPortBusy(int port)
@@ -205,20 +224,37 @@ internal sealed class LinkNetController : IDisposable
             throw new InvalidOperationException($"Порт 127.0.0.1:{port} уже занят другим приложением.");
 
         Directory.CreateDirectory(AppPaths.LinkNetDir);
-        string configPath = Path.Combine(AppPaths.LinkNetDir, "config.json");
-        File.WriteAllText(configPath, BuildConfig(node, port), new UTF8Encoding(false));
+        // У каждого запущенного ядра (включая параллельные проверки узлов) свой рабочий
+        // каталог и config.json, иначе процессы перезаписывают конфиг друг друга.
+        string workDir = Path.Combine(AppPaths.LinkNetDir, "run-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(workDir);
+        _workDir = workDir;
+        string configPath = Path.Combine(workDir, "config.json");
+        int ctlPort = ReserveFreePort();
+        _ctlPort = ctlPort;
+        try
+        {
+            File.WriteAllText(configPath, BuildConfig(node, port, ctlPort), new UTF8Encoding(false));
+        }
+        catch
+        {
+            _ctlPort = 0;
+            ReleaseFreePort(ctlPort);
+            CleanupWorkDir();
+            throw;
+        }
 
         var psi = new ProcessStartInfo
         {
             FileName = core,
-            WorkingDirectory = AppPaths.LinkNetDir,
+            WorkingDirectory = workDir,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
         psi.ArgumentList.Add("-d");
-        psi.ArgumentList.Add(AppPaths.LinkNetDir);
+        psi.ArgumentList.Add(workDir);
         psi.ArgumentList.Add("-f");
         psi.ArgumentList.Add(configPath);
 
@@ -233,6 +269,7 @@ internal sealed class LinkNetController : IDisposable
         catch (Exception ex)
         {
             try { proc.Dispose(); } catch { }
+            Stop();
             throw new InvalidOperationException("Не удалось запустить движок Link NET: " + ex.Message, ex);
         }
         proc.BeginOutputReadLine();
@@ -241,16 +278,24 @@ internal sealed class LinkNetController : IDisposable
 
         var sw = Stopwatch.StartNew();
         bool ready = false;
-        while (sw.ElapsedMilliseconds < 10000)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            if (proc.HasExited) break;
-            if (await CanConnectAsync(port, ct).ConfigureAwait(false))
+            while (sw.ElapsedMilliseconds < 10000)
             {
-                ready = true;
-                break;
+                ct.ThrowIfCancellationRequested();
+                if (proc.HasExited) break;
+                if (await CanConnectAsync(port, ct).ConfigureAwait(false))
+                {
+                    ready = true;
+                    break;
+                }
+                await Task.Delay(120, ct).ConfigureAwait(false);
             }
-            await Task.Delay(120, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Stop();
+            throw;
         }
         if (!ready)
         {
@@ -279,20 +324,34 @@ internal sealed class LinkNetController : IDisposable
         }
         _isRunning = false;
         _port = 0;
-        if (p == null) return;
-        try
+        int ctl = _ctlPort;
+        _ctlPort = 0;
+        if (ctl > 0) ReleaseFreePort(ctl);
+        if (p != null)
         {
-            if (!p.HasExited)
+            try
             {
-                p.Kill(entireProcessTree: true);
-                p.WaitForExit(2000);
+                if (!p.HasExited)
+                {
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(2000);
+                }
+            }
+            catch { }
+            finally
+            {
+                try { p.Dispose(); } catch { }
             }
         }
-        catch { }
-        finally
-        {
-            try { p.Dispose(); } catch { }
-        }
+        CleanupWorkDir();
+    }
+
+    private void CleanupWorkDir()
+    {
+        string? dir = _workDir;
+        _workDir = null;
+        if (string.IsNullOrEmpty(dir)) return;
+        try { Directory.Delete(dir, recursive: true); } catch { }
     }
 
     private void OnCoreLine(string? line, Action<string>? log)
@@ -338,9 +397,8 @@ internal sealed class LinkNetController : IDisposable
         }
     }
 
-    private static string BuildConfig(LinkNetNode node, int port)
+    private static string BuildConfig(LinkNetNode node, int port, int ctlPort)
     {
-        int ctlPort = FindFreePort();
         var sb = new StringBuilder();
         sb.AppendLine("{");
         sb.Append("  \"mixed-port\": ").Append(port).AppendLine(",");
@@ -379,8 +437,22 @@ internal static class LinkNetProbe
 
     public static async Task<LinkNetProbeResult> TestNodeAsync(LinkNetNode node, CancellationToken ct)
     {
-        int port = LinkNetController.FindFreePort();
+        int port = LinkNetController.ReserveFreePort();
         using var core = new LinkNetController();
+        try
+        {
+            return await TestNodeOnPortAsync(node, core, port, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            core.Stop();
+            LinkNetController.ReleaseFreePort(port);
+        }
+    }
+
+    private static async Task<LinkNetProbeResult> TestNodeOnPortAsync(LinkNetNode node, LinkNetController core,
+        int port, CancellationToken ct)
+    {
         try
         {
             await core.StartAsync(node, port, null, ct).ConfigureAwait(false);
@@ -531,5 +603,181 @@ internal static class LinkNetProbe
         cut = host.IndexOf(".c.youtube.com", StringComparison.OrdinalIgnoreCase);
         if (cut > 0) return host[..cut];
         return host;
+    }
+}
+
+internal sealed record LinkNetNodeTestInfo(
+    bool Ok, bool ApiOk, bool VideoOk, long Kbps, string ExitIp, string VideoHost, string Detail, DateTimeOffset TestedUtc);
+
+/// <summary>Кэш результатов проверки узлов (чтобы статус и скорость были видны и после перезапуска).</summary>
+internal static class LinkNetTestStore
+{
+    private static readonly object Sync = new();
+    private static Dictionary<string, LinkNetNodeTestInfo>? _cache;
+
+    public static LinkNetNodeTestInfo? Get(string name)
+    {
+        lock (Sync)
+        {
+            EnsureLoaded();
+            return _cache!.TryGetValue(name, out var info) ? info : null;
+        }
+    }
+
+    public static void Set(string name, LinkNetNodeTestInfo info)
+    {
+        lock (Sync)
+        {
+            EnsureLoaded();
+            _cache![name] = info;
+            SaveLocked();
+        }
+    }
+
+    public static bool IsFresh(LinkNetNodeTestInfo? info, TimeSpan? ttl = null) =>
+        info != null && DateTimeOffset.UtcNow - info.TestedUtc <= (ttl ?? TimeSpan.FromMinutes(30));
+
+    private static void EnsureLoaded()
+    {
+        if (_cache != null) return;
+        try
+        {
+            if (File.Exists(AppPaths.LinkNetTestsPath))
+            {
+                _cache = JsonSerializer.Deserialize<Dictionary<string, LinkNetNodeTestInfo>>(
+                    File.ReadAllText(AppPaths.LinkNetTestsPath, Encoding.UTF8)) ??
+                    new Dictionary<string, LinkNetNodeTestInfo>(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                _cache = new Dictionary<string, LinkNetNodeTestInfo>(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch
+        {
+            _cache = new Dictionary<string, LinkNetNodeTestInfo>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static void SaveLocked()
+    {
+        try
+        {
+            AppPaths.EnsureDirectories();
+            var tmp = AppPaths.LinkNetTestsPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_cache, new JsonSerializerOptions { WriteIndented = true }),
+                new UTF8Encoding(false));
+            File.Move(tmp, AppPaths.LinkNetTestsPath, overwrite: true);
+        }
+        catch { }
+    }
+}
+
+/// <summary>
+/// Пакетная проверка узлов Link NET: параллельно по 4 узла, с приоритетом выбранного узла и
+/// типов, которые чаще работают для YouTube (hysteria/hysteria2/vless/anytls/ss/socks5).
+/// Возвращает первый рабочий (самый быстрый в текущей пачке) узел или null.
+/// </summary>
+internal static class LinkNetAutoTester
+{
+    public const int BatchSize = 4;
+
+    public static async Task<LinkNetNode?> PickWorkingAsync(
+        IReadOnlyList<LinkNetNode> nodes,
+        string? preferredName,
+        Action<LinkNetNode, LinkNetNodeTestInfo?>? progress,
+        Action<string>? log,
+        CancellationToken ct)
+    {
+        if (nodes.Count == 0) return null;
+        var preferred = nodes.FirstOrDefault(n =>
+            !string.IsNullOrEmpty(preferredName) &&
+            n.Name.Equals(preferredName, StringComparison.OrdinalIgnoreCase));
+
+        // Свежий успешный результат из кэша-сначала выбранный узел, затем остальные.
+        if (preferred != null)
+        {
+            var pInfo = LinkNetTestStore.Get(preferred.Name);
+            if (pInfo != null && pInfo.Ok && LinkNetTestStore.IsFresh(pInfo))
+            {
+                progress?.Invoke(preferred, pInfo);
+                return preferred;
+            }
+        }
+        LinkNetNode? bestFresh = null;
+        LinkNetNodeTestInfo? bestFreshInfo = null;
+        foreach (var n in nodes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var info = LinkNetTestStore.Get(n.Name);
+            if (info == null || !info.Ok || !LinkNetTestStore.IsFresh(info)) continue;
+            if (bestFreshInfo == null || info.Kbps > bestFreshInfo.Kbps)
+            {
+                bestFresh = n;
+                bestFreshInfo = info;
+            }
+        }
+        if (bestFresh != null && bestFreshInfo != null)
+        {
+            log?.Invoke($"Использую свежий результат проверки: {bestFresh.Name} ({bestFreshInfo.Kbps} КБ/с).");
+            progress?.Invoke(bestFresh, bestFreshInfo);
+            return bestFresh;
+        }
+
+        static int TypeRank(string type) => type switch
+        {
+            "hysteria" => 0,
+            "hysteria2" => 1,
+            "vless" => 2,
+            "anytls" => 3,
+            "ss" => 4,
+            "socks5" => 5,
+            _ => 6,
+        };
+
+        var queue = new List<LinkNetNode>();
+        if (preferred != null) queue.Add(preferred);
+        foreach (var n in nodes
+                     .Where(n => preferred == null || !n.Name.Equals(preferred.Name, StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(n => TypeRank(n.Type))
+                     .ThenBy(n => n.Name))
+            queue.Add(n);
+
+        int checkedCount = 0, okCount = 0;
+        for (int i = 0; i < queue.Count; i += BatchSize)
+        {
+            ct.ThrowIfCancellationRequested();
+            var batch = queue.Skip(i).Take(BatchSize).ToList();
+            var tasks = batch.Select(async n =>
+            {
+                progress?.Invoke(n, null);
+                LinkNetNodeTestInfo info;
+                try
+                {
+                    var r = await LinkNetProbe.TestNodeAsync(n, ct).ConfigureAwait(false);
+                    info = new LinkNetNodeTestInfo(r.Ok, r.ApiOk, r.VideoOk, r.Kbps, r.ExitIp,
+                        r.VideoHost, r.Detail, DateTimeOffset.UtcNow);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    info = new LinkNetNodeTestInfo(false, false, false, 0, "", "", ex.Message, DateTimeOffset.UtcNow);
+                }
+                LinkNetTestStore.Set(n.Name, info);
+                progress?.Invoke(n, info);
+                return (node: n, info);
+            }).ToList();
+            var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+            checkedCount += results.Length;
+            var okResults = results.Where(r => r.info.Ok).ToList();
+            okCount += okResults.Count;
+            log?.Invoke($"Проверено {checkedCount}/{queue.Count}, рабочих: {okCount}.");
+            if (okResults.Count > 0)
+                return okResults.OrderByDescending(r => r.info.Kbps).First().node;
+        }
+        return null;
     }
 }

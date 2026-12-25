@@ -37,6 +37,7 @@ internal static class AppPaths
     public static string ErrorLogPath { get; } = Path.Combine(LogsDir, "error.log");
     public static string LinkNetDir { get; } = Path.Combine(DataDir, "linknet");
     public static string LinkNetNodesPath { get; } = Path.Combine(DataDir, "linknet-nodes.json");
+    public static string LinkNetTestsPath { get; } = Path.Combine(DataDir, "linknet-tests.json");
 
     public static string LinkNetCorePath
     {

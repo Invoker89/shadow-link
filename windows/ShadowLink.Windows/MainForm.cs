@@ -81,10 +81,12 @@ internal sealed class MainForm : Form
     private CheckBox _chkLinkNetVideo = null!;
     private Button _btnLinkNetRefresh = null!;
     private Button _btnLinkNetTest = null!;
+    private Button _btnLinkNetAutoPick = null!;
     private Button _btnLinkNetStart = null!;
     private Button _btnLinkNetStop = null!;
     private Label _lblLinkNetStatus = null!;
     private CancellationTokenSource? _linkNetTestCts;
+    private CancellationTokenSource? _linkNetPickCts;
     private bool _linkNetBusy;
     private string _linkNetProbeSummary = "";
 
@@ -746,9 +748,18 @@ internal sealed class MainForm : Form
             Text = "Проверить узел", Location = new Point(172, 96), Size = new Size(126, 34),
         };
         _btnLinkNetTest.Click += async (_, _) => await TestLinkNetAsync();
+        _btnLinkNetAutoPick = new Button
+        {
+            Text = "Автоподбор узла", Location = new Point(306, 96), Size = new Size(150, 34),
+        };
+        _btnLinkNetAutoPick.Click += async (_, _) =>
+        {
+            if (_linkNetPickCts != null) { try { _linkNetPickCts.Cancel(); } catch { } return; }
+            await RunAutoPickLinkNetNodeAsync(forStart: false);
+        };
         _btnLinkNetStart = new Button
         {
-            Text = "▶  Запустить Link NET", Location = new Point(306, 96), Size = new Size(170, 34),
+            Text = "▶  Запустить Link NET", Location = new Point(464, 96), Size = new Size(170, 34),
             BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
         };
@@ -756,7 +767,7 @@ internal sealed class MainForm : Form
         _btnLinkNetStart.Click += async (_, _) => await StartLinkNetAsync();
         _btnLinkNetStop = new Button
         {
-            Text = "■  Остановить", Location = new Point(484, 96), Size = new Size(112, 34), Enabled = false,
+            Text = "■  Остановить", Location = new Point(642, 96), Size = new Size(112, 34), Enabled = false,
         };
         _btnLinkNetStop.Click += (_, _) => StopLinkNetFromUi();
         _lblLinkNetStatus = new Label
@@ -766,15 +777,16 @@ internal sealed class MainForm : Form
         };
         var hint = new Label
         {
-            Text = "Выберите узел в таблице. «Проверить узел» проверяет выходной IP, API YouTube и загрузку 256 КБ видео. " +
-                   "Для маршрутизации видео через туннель должен быть запущен DPI-мост.",
+            Text = "«Автоподбор узла» сам проверит список и выберет рабочий узел; «Запустить Link NET» тоже " +
+                   "сначала проверит выбранный узел и при неудаче подберёт другой. Для видео нужен запущенный DPI-мост.",
             Location = new Point(12, 140), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
             AutoEllipsis = true,
         };
         top.Controls.AddRange(new Control[]
         {
             lblPort, _numLinkNetPort, lblPortHint, _chkLinkNetVideo,
-            _btnLinkNetRefresh, _btnLinkNetTest, _btnLinkNetStart, _btnLinkNetStop, _lblLinkNetStatus, hint,
+            _btnLinkNetRefresh, _btnLinkNetTest, _btnLinkNetAutoPick, _btnLinkNetStart, _btnLinkNetStop,
+            _lblLinkNetStatus, hint,
         });
 
         void LayoutLinkNetTop()
@@ -803,13 +815,15 @@ internal sealed class MainForm : Form
             Name = "colLnName", HeaderText = "Узел", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
             FillWeight = 100, MinimumWidth = 240,
         });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnType", HeaderText = "Тип", Width = 86 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnType", HeaderText = "Тип", Width = 76 });
         _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
         {
             Name = "colLnServer", HeaderText = "Сервер", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-            FillWeight = 70, MinimumWidth = 180,
+            FillWeight = 70, MinimumWidth = 170,
         });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnPort", HeaderText = "Порт", Width = 64 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnPort", HeaderText = "Порт", Width = 56 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnStatus", HeaderText = "Статус", Width = 150 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnSpeed", HeaderText = "КБ/с", Width = 72 });
         foreach (DataGridViewColumn c in _gridLinkNet.Columns)
             c.SortMode = DataGridViewColumnSortMode.NotSortable;
         _gridLinkNet.SelectionChanged += (_, _) => OnLinkNetSelectionChanged();
@@ -846,8 +860,10 @@ internal sealed class MainForm : Form
             _gridLinkNet.Rows.Clear();
             foreach (var node in _linkNetNodes)
             {
-                int idx = _gridLinkNet.Rows.Add(node.Name, node.Type, node.Server, node.Port);
-                _gridLinkNet.Rows[idx].Tag = node;
+                int idx = _gridLinkNet.Rows.Add(node.Name, node.Type, node.Server, node.Port, "—", "");
+                var row = _gridLinkNet.Rows[idx];
+                row.Tag = node;
+                ApplyLinkNetTestInfo(row, LinkNetTestStore.Get(node.Name));
             }
             DataGridViewRow? target = null;
             if (!string.IsNullOrWhiteSpace(selectName))
@@ -886,13 +902,97 @@ internal sealed class MainForm : Form
         UpdateLinkNetUi();
     }
 
+    private DataGridViewRow? FindLinkNetRow(string name)
+    {
+        if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return null;
+        foreach (DataGridViewRow row in _gridLinkNet.Rows)
+            if (row.Tag is LinkNetNode n && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return row;
+        return null;
+    }
+
+    private void ApplyLinkNetTestInfo(DataGridViewRow row, LinkNetNodeTestInfo? info)
+    {
+        var status = row.Cells["colLnStatus"];
+        var speed = row.Cells["colLnSpeed"];
+        if (info == null)
+        {
+            status.Value = "—";
+            speed.Value = "";
+            status.ToolTipText = "";
+            status.Style.ForeColor = Color.FromArgb(107, 114, 128);
+            speed.Style.ForeColor = Color.FromArgb(107, 114, 128);
+            return;
+        }
+        if (info.Ok)
+        {
+            status.Value = info.ExitIp.Length > 0 ? $"OK · {info.ExitIp}" : "OK";
+            speed.Value = info.Kbps > 0 ? info.Kbps.ToString() : "";
+            status.Style.ForeColor = Color.FromArgb(21, 128, 61);
+            speed.Style.ForeColor = Color.FromArgb(21, 128, 61);
+        }
+        else
+        {
+            status.Value = "FAIL · " + ShortLinkNetStatus(info);
+            speed.Value = "";
+            status.Style.ForeColor = Color.FromArgb(185, 28, 28);
+            speed.Style.ForeColor = Color.FromArgb(185, 28, 28);
+        }
+        status.ToolTipText = info.Detail + $"\nПроверено: {info.TestedUtc.ToLocalTime():dd.MM HH:mm}";
+    }
+
+    private void SetLinkNetRowPending(LinkNetNode node)
+    {
+        var row = FindLinkNetRow(node.Name);
+        if (row == null) return;
+        row.Cells["colLnStatus"].Value = "проверка…";
+        row.Cells["colLnSpeed"].Value = "";
+        row.Cells["colLnStatus"].Style.ForeColor = Color.FromArgb(180, 83, 9);
+        row.Cells["colLnStatus"].ToolTipText = "";
+    }
+
+    private static string ShortLinkNetStatus(LinkNetNodeTestInfo info)
+    {
+        if (info.Detail.Contains("LOGIN_REQUIRED", StringComparison.OrdinalIgnoreCase)) return "LOGIN";
+        if (info.Detail.Contains("таймаут", StringComparison.OrdinalIgnoreCase)) return "таймаут";
+        if (info.Detail.Contains("HTTP 403", StringComparison.OrdinalIgnoreCase)) return "HTTP 403";
+        if (info.Detail.Contains("HTTP 400", StringComparison.OrdinalIgnoreCase)) return "HTTP 400";
+        var s = info.Detail;
+        int cut = s.IndexOf(';');
+        if (cut > 0) s = s[..cut];
+        return s.Length > 22 ? s[..22] + "…" : s;
+    }
+
+    private void SelectLinkNetNode(string name)
+    {
+        _loadingUi = true;
+        try
+        {
+            foreach (DataGridViewRow row in _gridLinkNet.Rows)
+            {
+                if (row.Tag is LinkNetNode n && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    row.Selected = true;
+                    _gridLinkNet.CurrentCell = row.Cells[0];
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _loadingUi = false;
+        }
+    }
+
     private void UpdateLinkNetUi()
     {
         if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return;
         bool running = _linkNet.IsRunning;
+        bool picking = _linkNetPickCts != null;
         var node = GetSelectedLinkNetNode();
         _btnLinkNetRefresh!.Enabled = !_linkNetBusy && !running;
-        _btnLinkNetTest!.Enabled = !_linkNetBusy && node != null;
+        _btnLinkNetTest!.Enabled = !_linkNetBusy && !running && node != null;
+        _btnLinkNetAutoPick!.Text = picking ? "■ Остановить подбор" : "Автоподбор узла";
+        _btnLinkNetAutoPick.Enabled = picking || (!_linkNetBusy && !running && node != null);
         _btnLinkNetStart!.Enabled = !_linkNetBusy && !running && node != null;
         _btnLinkNetStop!.Enabled = !_linkNetBusy && running;
         _gridLinkNet.Enabled = !_linkNetBusy && !running;
@@ -964,6 +1064,18 @@ internal sealed class MainForm : Form
         }
         CollectSettingsFromUi();
         _settings.Save();
+        var cached = LinkNetTestStore.Get(node.Name);
+        if (cached == null || !cached.Ok || !LinkNetTestStore.IsFresh(cached))
+        {
+            AppendLog($"Link NET: узел {node.Name} не проверен или результат устарел — запускаю автоподбор…");
+            node = await RunAutoPickLinkNetNodeAsync(forStart: true);
+            if (node == null) return;
+        }
+        await StartLinkNetCoreAsync(node, port);
+    }
+
+    private async Task StartLinkNetCoreAsync(LinkNetNode node, int port)
+    {
         _linkNetBusy = true;
         _linkNetProbeSummary = "";
         _lblLinkNetStatus!.Text = "Запуск Link NET…";
@@ -972,6 +1084,8 @@ internal sealed class MainForm : Form
         try
         {
             await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None);
+            var info = LinkNetTestStore.Get(node.Name);
+            _linkNetProbeSummary = info != null && info.Ok ? $"Узел OK · {info.Kbps} КБ/с" : "";
             AppendLog($"Link NET запущен: 127.0.0.1:{port}, узел {node.Name}. " +
                       (_settings.LinkNetVideoRouting
                           ? "Трафик YouTube/видео пойдёт через туннель."
@@ -986,6 +1100,89 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            _linkNetBusy = false;
+            UpdateLinkNetUi();
+        }
+    }
+
+    private async Task<LinkNetNode?> RunAutoPickLinkNetNodeAsync(bool forStart)
+    {
+        if (_linkNetBusy || _linkNetPickCts != null) return null;
+        if (_linkNetNodes.Count == 0)
+        {
+            AppendLog("Link NET: список узлов пуст — нажмите «Обновить список».");
+            return null;
+        }
+        var preferred = GetSelectedLinkNetNode();
+        var cts = new CancellationTokenSource();
+        _linkNetPickCts = cts;
+        _linkNetBusy = true;
+        _linkNetProbeSummary = "";
+        _lblLinkNetStatus!.Text = "Автоподбор узла…";
+        UpdateLinkNetUi();
+        AppendLog("Link NET: автоподбор рабочего узла (проверка пачками по 4)…");
+        try
+        {
+            var picked = await LinkNetAutoTester.PickWorkingAsync(
+                _linkNetNodes.ToList(),
+                preferred?.Name,
+                (node, info) => BeginInvokeSafe(() =>
+                {
+                    if (IsDisposed || _gridLinkNet.IsDisposed) return;
+                    if (info == null)
+                    {
+                        SetLinkNetRowPending(node);
+                        _lblLinkNetStatus!.Text = $"Автоподбор: проверяю {node.Name}…";
+                        return;
+                    }
+                    var row = FindLinkNetRow(node.Name);
+                    if (row != null) ApplyLinkNetTestInfo(row, info);
+                    AppendLog($"Link NET: {node.Name} → " +
+                              (info.Ok
+                                  ? $"OK, {info.Kbps} КБ/с, выход {info.ExitIp}"
+                                  : $"не подходит ({info.Detail})"));
+                    if (info.Ok)
+                        _lblLinkNetStatus!.Text = $"Автоподбор: найден {node.Name} · {info.Kbps} КБ/с";
+                }),
+                m => BeginInvokeSafe(() => AppendLog("Link NET: " + m)),
+                cts.Token);
+            if (picked == null)
+            {
+                AppendLog("Link NET: рабочий узел не найден. Попробуйте «Обновить список» и повторить автоподбор.");
+                if (!forStart && !IsDisposed)
+                    MessageBox.Show(this, "Рабочий узел Link NET не найден. Обновите список узлов и попробуйте ещё раз.",
+                        "Автоподбор узла", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
+            SelectLinkNetNode(picked.Name);
+            _settings.LinkNetNodeName = picked.Name;
+            var infoPicked = LinkNetTestStore.Get(picked.Name);
+            _linkNetProbeSummary = infoPicked != null && infoPicked.Ok
+                ? $"Узел OK · {infoPicked.Kbps} КБ/с"
+                : $"Выбран: {picked.Name}";
+            AppendLog($"Link NET: автоподбор выбрал узел {picked.Name}" +
+                      (infoPicked != null && infoPicked.Ok
+                          ? $" ({infoPicked.Kbps} КБ/с, выход {infoPicked.ExitIp})."
+                          : "."));
+            try { CollectSettingsFromUi(); _settings.Save(); } catch { }
+            return picked;
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Link NET: автоподбор остановлен.");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Link NET: ошибка автоподбора: " + ex.Message);
+            if (!forStart && !IsDisposed)
+                MessageBox.Show(this, ex.Message, "Автоподбор узла", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return null;
+        }
+        finally
+        {
+            if (ReferenceEquals(_linkNetPickCts, cts)) _linkNetPickCts = null;
+            cts.Dispose();
             _linkNetBusy = false;
             UpdateLinkNetUi();
         }
@@ -1019,9 +1216,15 @@ internal sealed class MainForm : Form
         _lblLinkNetStatus!.Text = "Проверка узла Link NET…";
         UpdateLinkNetUi();
         AppendLog($"Link NET: проверяю узел {node.Name}…");
+        SetLinkNetRowPending(node);
         try
         {
             var r = await LinkNetProbe.TestNodeAsync(node, cts.Token);
+            var info = new LinkNetNodeTestInfo(r.Ok, r.ApiOk, r.VideoOk, r.Kbps, r.ExitIp, r.VideoHost,
+                r.Detail, DateTimeOffset.UtcNow);
+            LinkNetTestStore.Set(node.Name, info);
+            var row = FindLinkNetRow(node.Name);
+            if (row != null) ApplyLinkNetTestInfo(row, info);
             string full = (r.Ok ? "Узел Link NET работает: " : "Узел Link NET не прошёл проверку: ") + r.Detail;
             AppendLog("Link NET: " + full);
             _linkNetProbeSummary = r.Ok ? $"Узел OK · {r.Kbps} КБ/с" : (r.ApiOk ? "Видео не пошло" : "Узел не подходит");
@@ -1032,10 +1235,14 @@ internal sealed class MainForm : Form
         catch (OperationCanceledException)
         {
             AppendLog("Link NET: проверка отменена.");
+            var row = FindLinkNetRow(node.Name);
+            if (row != null) ApplyLinkNetTestInfo(row, LinkNetTestStore.Get(node.Name));
         }
         catch (Exception ex)
         {
             AppendLog("Link NET: ошибка проверки: " + ex.Message);
+            var row = FindLinkNetRow(node.Name);
+            if (row != null) ApplyLinkNetTestInfo(row, LinkNetTestStore.Get(node.Name));
         }
         finally
         {
@@ -1784,6 +1991,7 @@ internal sealed class MainForm : Form
         try { _podborCts?.Cancel(); } catch { }
         try { _operationCts?.Cancel(); } catch { }
         try { _linkNetTestCts?.Cancel(); } catch { }
+        try { _linkNetPickCts?.Cancel(); } catch { }
         try { _engine.Stop(); } catch { }
         try { _bridge?.DisposeAsync().AsTask().Wait(1500); } catch { }
         try { _linkNet.Stop(); } catch { }
