@@ -333,19 +333,9 @@ internal static class PodborService
             detail.AddRange(ggcDetails);
 
             // Полный проход по всем хостам всегда выше частичного; частичный — пропорционально
-            // доле рабочих хостов и скорости самого медленного рабочего узла.
-            long score = 0;
-            if (hostsTested > 0 && hostsOk > 0)
-            {
-                score += hostsOk == hostsTested
-                    ? 1_000_000_000L
-                    : hostsOk * 800_000_000L / hostsTested;
-                score += Math.Min(worstKbps, 9_000_000L);
-            }
-            if (apiOk) score += 100_000_000L;
-            if (youtubeOk) score += 10_000_000L;
-            int passed = (apiOk ? 1 : 0) + (youtubeOk ? 1 : 0) + (hostsOk > 0 ? 1 : 0);
-            if (passed == 0) score = 0;
+            // доле рабочих хостов и скорости самого медленного рабочего узла. Малое число
+            // проверенных хостов (например 1/1 после сбоя API) не даёт полный бонус.
+            long score = ComputeScore(apiOk, youtubeOk, hostsOk, hostsTested, worstKbps);
             return new PodborResult(entry, apiOk, youtubeOk, videoOk, hostsOk, hostsTested, videoKbps, videoBytes, score,
                 string.Join("; ", detail));
         }
@@ -576,6 +566,36 @@ internal static class PodborService
             lock (HostMapAppendLock) File.AppendAllLines(hostMapPath, lines);
         }
         catch { }
+    }
+
+    private const int MinHostsForFullScore = 4;
+
+    /// <summary>
+    /// Оценка стратегии для «Подбора». Полный бонус за видео — только при проверке не менее
+    /// 4 уникальных GGC-хостов; иначе 1/1 после сбоя API получал 1e9 и перебивал 4/6.
+    /// </summary>
+    public static long ComputeScore(bool apiOk, bool youtubeOk, int hostsOk, int hostsTested, long worstKbps)
+    {
+        long score = 0;
+        if (hostsTested > 0 && hostsOk > 0)
+        {
+            if (hostsOk == hostsTested && hostsTested >= MinHostsForFullScore)
+            {
+                score += 1_000_000_000L;
+            }
+            else
+            {
+                double ratio = (double)hostsOk / hostsTested;
+                double coverage = Math.Min(1.0, (double)hostsTested / MinHostsForFullScore);
+                score += (long)(800_000_000.0 * ratio * coverage);
+            }
+            score += Math.Min(Math.Max(0, worstKbps), 9_000_000L);
+        }
+        if (apiOk) score += 100_000_000L;
+        if (youtubeOk) score += 10_000_000L;
+        int passed = (apiOk ? 1 : 0) + (youtubeOk ? 1 : 0) + (hostsOk > 0 ? 1 : 0);
+        if (passed == 0) score = 0;
+        return score;
     }
 
     private static string ShortHost(string host)

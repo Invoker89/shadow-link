@@ -687,7 +687,8 @@ internal static class LinkNetAutoTester
         string? preferredName,
         Action<LinkNetNode, LinkNetNodeTestInfo?>? progress,
         Action<string>? log,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxBatches = int.MaxValue)
     {
         if (nodes.Count == 0) return null;
         var preferred = nodes.FirstOrDefault(n =>
@@ -743,10 +744,12 @@ internal static class LinkNetAutoTester
                      .ThenBy(n => n.Name))
             queue.Add(n);
 
-        int checkedCount = 0, okCount = 0;
+        int checkedCount = 0, okCount = 0, batches = 0;
         for (int i = 0; i < queue.Count; i += BatchSize)
         {
             ct.ThrowIfCancellationRequested();
+            if (batches >= maxBatches) break;
+            batches++;
             var batch = queue.Skip(i).Take(BatchSize).ToList();
             var tasks = batch.Select(async n =>
             {

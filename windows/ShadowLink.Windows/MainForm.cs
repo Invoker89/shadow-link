@@ -1074,7 +1074,8 @@ internal sealed class MainForm : Form
         await StartLinkNetCoreAsync(node, port);
     }
 
-    private async Task StartLinkNetCoreAsync(LinkNetNode node, int port)
+    private async Task<bool> StartLinkNetCoreAsync(LinkNetNode node, int port, bool showError = true,
+        bool fromDpiStart = false)
     {
         _linkNetBusy = true;
         _linkNetProbeSummary = "";
@@ -1090,13 +1091,16 @@ internal sealed class MainForm : Form
                       (_settings.LinkNetVideoRouting
                           ? "Трафик YouTube/видео пойдёт через туннель."
                           : "Маршрутизация YouTube через Link NET выключена."));
-            if (_settings.LinkNetVideoRouting && !_running)
+            if (_settings.LinkNetVideoRouting && !_running && !fromDpiStart)
                 AppendLog("Link NET: DPI-мост сейчас не запущен — запустите DPI (вкладка «DPI · Shadow»), чтобы браузер пошёл через Link NET.");
+            return true;
         }
         catch (Exception ex)
         {
             AppendLog("Link NET: ошибка запуска: " + ex.Message);
-            MessageBox.Show(this, ex.Message, "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (showError)
+                MessageBox.Show(this, ex.Message, "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
         }
         finally
         {
@@ -1105,7 +1109,60 @@ internal sealed class MainForm : Form
         }
     }
 
-    private async Task<LinkNetNode?> RunAutoPickLinkNetNodeAsync(bool forStart)
+    private async Task EnsureLinkNetForDpiAsync(CancellationToken ct)
+    {
+        if (_linkNet.IsRunning || !_settings.LinkNetVideoRouting) return;
+        if (_linkNetNodes.Count == 0)
+        {
+            _linkNetNodes = LinkNetFeed.LoadCache();
+            if (_linkNetNodes.Count == 0)
+            {
+                try
+                {
+                    _lblEngineStatus.Text = "Загрузка списка узлов Link NET…";
+                    _linkNetNodes = await LinkNetFeed.FetchAsync(null, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("Link NET: не удалось загрузить список узлов: " + ex.Message +
+                              " — YouTube пойдёт через DPI.");
+                    return;
+                }
+            }
+            PopulateLinkNetGrid(_settings.LinkNetNodeName);
+        }
+        int lnPort = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+        int socksPort = (int)_numSocksPort.Value;
+        int httpPort = (int)_numHttpPort.Value;
+        if (lnPort == socksPort || lnPort == httpPort)
+        {
+            AppendLog($"Link NET: порт {lnPort} совпадает с портом DPI — автозапуск пропущен, YouTube пойдёт через DPI.");
+            return;
+        }
+        var selected = GetSelectedLinkNetNode();
+        var cached = selected != null ? LinkNetTestStore.Get(selected.Name) : null;
+        if (selected == null || cached == null || !cached.Ok || !LinkNetTestStore.IsFresh(cached))
+        {
+            _lblEngineStatus.Text = "Автоподбор узла Link NET…";
+            AppendLog("Link NET: автозапуск — проверяю/подбираю рабочий узел…");
+            selected = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 3);
+            if (selected == null)
+            {
+                AppendLog("Link NET: рабочий узел не найден — YouTube пойдёт через DPI " +
+                          "(заблокированные GGC-узлы работать не будут).");
+                return;
+            }
+        }
+        _lblEngineStatus.Text = "Запуск Link NET…";
+        if (!await StartLinkNetCoreAsync(selected, lnPort, showError: false, fromDpiStart: true))
+            AppendLog("Link NET не запущен — YouTube пойдёт через DPI.");
+    }
+
+    private async Task<LinkNetNode?> RunAutoPickLinkNetNodeAsync(bool forStart, int maxBatches = int.MaxValue)
     {
         if (_linkNetBusy || _linkNetPickCts != null) return null;
         if (_linkNetNodes.Count == 0)
@@ -1145,7 +1202,8 @@ internal sealed class MainForm : Form
                         _lblLinkNetStatus!.Text = $"Автоподбор: найден {node.Name} · {info.Kbps} КБ/с";
                 }),
                 m => BeginInvokeSafe(() => AppendLog("Link NET: " + m)),
-                cts.Token);
+                cts.Token,
+                maxBatches);
             if (picked == null)
             {
                 AppendLog("Link NET: рабочий узел не найден. Попробуйте «Обновить список» и повторить автоподбор.");
@@ -1475,6 +1533,9 @@ internal sealed class MainForm : Form
                     $"Не удалось открыть HTTP-порт 127.0.0.1:{httpPort}: {ex.Message}", ex);
             }
 
+            if (_settings.LinkNetVideoRouting && !_linkNet.IsRunning)
+                await EnsureLinkNetForDpiAsync(ct);
+
             if (_chkSystemProxy.Checked)
             {
                 var cur = SystemProxy.Capture();
@@ -1769,12 +1830,16 @@ internal sealed class MainForm : Form
             {
                 if (string.IsNullOrWhiteSpace(it.Command)) continue;
                 var entry = new StrategyEntry(it.PackId ?? "", it.PackTitle ?? "", it.Index, it.Command);
+                long score = PodborService.ComputeScore(it.ApiOk, it.YoutubeOk, it.HostsOk, it.HostsTested,
+                    it.VideoKbps);
                 var result = new PodborResult(entry, it.ApiOk, it.YoutubeOk, it.VideoOk, it.HostsOk, it.HostsTested,
-                    it.VideoKbps, it.VideoBytes, it.Score, it.Detail ?? "");
+                    it.VideoKbps, it.VideoBytes, score, it.Detail ?? "");
                 AddPodborResult(result, persist: false);
             }
             if (_podborResults.Count > 0)
             {
+                // Пересохраняем историю с пересчитанными оценками (старые 1/1 больше не перебивают 4/6).
+                SavePodborHistory();
                 _lblPodborStatus.Text = $"Загружена история подбора: {_podborResults.Count} стратегий";
                 UpdatePodborApplyButtons();
             }
