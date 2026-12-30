@@ -136,7 +136,15 @@ internal sealed class MainForm : Form
         ClientSize = new Size(1180, 700);
         MinimumSize = new Size(940, 600);
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = SystemIcons.Shield;
+        try
+        {
+            using var iconStream = typeof(MainForm).Assembly.GetManifestResourceStream("ShadowLink.Windows.app.ico");
+            Icon = iconStream != null ? new Icon(iconStream) : SystemIcons.Shield;
+        }
+        catch
+        {
+            Icon = SystemIcons.Shield;
+        }
         BackColor = Color.FromArgb(246, 247, 250);
 
         _uiScale = DetectUiScale();
@@ -1691,7 +1699,7 @@ internal sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             StartPosition = FormStartPosition.CenterParent,
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-            ClientSize = new Size(620, 532),
+            ClientSize = new Size(620, 532), Icon = this.Icon,
             Font = Font, AutoScaleMode = AutoScaleMode.Font,
             BackColor = Color.FromArgb(246, 247, 250),
         };
@@ -1805,7 +1813,7 @@ internal sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             StartPosition = FormStartPosition.CenterParent,
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-            ClientSize = new Size(720, 600),
+            ClientSize = new Size(720, 600), Icon = this.Icon,
             Font = Font, AutoScaleMode = AutoScaleMode.Font,
             BackColor = Color.FromArgb(246, 247, 250),
         };

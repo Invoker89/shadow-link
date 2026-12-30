@@ -8,7 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ShadowLink</AssemblyName>
     <RootNamespace>ShadowLink.Windows</RootNamespace>
-    <Version>0.3.6</Version>
+    <Version>0.3.7</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
@@ -25,6 +26,7 @@
     <Content Include="..\..\NOTICE" Link="NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\third-party\licenses\*.txt" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="WinDivert\*" Link="windivert\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="app.ico" LogicalName="ShadowLink.Windows.app.ico" />
   </ItemGroup>
 
 </Project>
