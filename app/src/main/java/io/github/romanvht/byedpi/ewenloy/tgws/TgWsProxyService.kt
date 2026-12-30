@@ -26,6 +26,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import androidx.preference.PreferenceManager
 
 class TgWsProxyService : Service() {
@@ -45,6 +47,11 @@ class TgWsProxyService : Service() {
     @Volatile
     private var wedgeRestarts = 0
     private var lastWedgeRestartMs = 0L
+    @Volatile
+    private var stallRestarts = 0
+    private var lastStallRestartMs = 0L
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     /** Окно сэмплов [новых сессий, одновременно живых] для детекта шторма. */
     private val wedgeWindow = ArrayList<IntArray>()
     @Volatile
@@ -137,6 +144,10 @@ class TgWsProxyService : Service() {
         private const val WEDGE_MAX_ALIVE = 1               // ни одна не удержалась
         private const val WEDGE_RESTART_COOLDOWN_MS = 90_000L
         private const val MAX_WEDGE_RESTARTS = 4
+        /** Если клиент шлёт данные в туннель, а ответа (down) нет дольше этого времени — сессия «мертва». */
+        private const val STALL_TIMEOUT_MS = 45_000L
+        private const val STALL_RESTART_COOLDOWN_MS = 60_000L
+        private const val MAX_STALL_RESTARTS = 8
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning
@@ -164,6 +175,8 @@ class TgWsProxyService : Service() {
                 autoRestartAttempts = 0
                 healthRestarts = 0
                 wedgeRestarts = 0
+                stallRestarts = 0
+                lastStallRestartMs = 0L
                 wedgeWindow.clear()
                 if (!LogManager.isListening()) LogManager.startListening(this)
                 LogManager.app("START: запрос запуска прокси")
@@ -254,6 +267,7 @@ class TgWsProxyService : Service() {
         _lastTraffic.value = null
 
         showNotification(lastNotificationContent)
+        acquireLocks()
         registerNetworkCallback()
         LogManager.app("start: поднимаю ядро на $bindIp:$port (pool=$poolSize, cf=$cfEnabled, tls=${!disableSecure})")
         startHealthJob()
@@ -380,9 +394,44 @@ class TgWsProxyService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ShadowLink:TgWsProxy")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+            if (wifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ShadowLink:TgWsProxy")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to acquire wake/wifi lock", e)
+            LogManager.app("locks: не удалось удерживать CPU/Wi-Fi (${e.message})", error = true)
+        }
+    }
+
+    private fun releaseLocks() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) { }
+        wakeLock = null
+        try {
+            wifiLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) { }
+        wifiLock = null
+    }
+
     private fun stopProxy() {
         if (stopInProgress) return
         stopInProgress = true
+        releaseLocks()
         // Гасим состояние сразу, не дожидаясь натива: иначе переключатель
         // и уведомление висят «включёнными» ещё несколько секунд.
         updateRunningState(false)
@@ -471,6 +520,8 @@ class TgWsProxyService : Service() {
 
     private fun registerNetworkCallback() {
         try {
+            // Не копим старые колбэки при каждом старте/перезапуске конфига.
+            unregisterNetworkCallback()
             val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
             val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
             val callback = object : ConnectivityManager.NetworkCallback() {
@@ -506,6 +557,9 @@ class TgWsProxyService : Service() {
         healthJob = serviceScope.launch {
             var failures = 0
             var lastBeatMs = 0L
+            var lastUp = -1L
+            var lastDown = -1L
+            var stallSinceMs = 0L
             while (isActive) {
                 delay(HEALTH_CHECK_MS)
                 if (!_isRunning.value || stopInProgress) { failures = 0; continue }
@@ -529,6 +583,49 @@ class TgWsProxyService : Service() {
                 failures = 0
                 val stats = try { NativeProxy.getStats() } catch (_: Throwable) { null }
                 trackWedge(stats)
+                if (stats != null) {
+                    // Детект «полуживой» сессии: клиент шлёт данные в туннель, а скачивания
+                    // (ответа) нет дольше STALL_TIMEOUT_MS. WS ping/pong при этом может
+                    // отвечать, поэтому нативный recv-таймаут такую сессию не закрывает;
+                    // перезапуск ядра закрывает залипшие сокеты и сбрасывает домены/кулдауны.
+                    val up = parseHumanBytes(extractStat(stats, "up="))
+                    val down = parseHumanBytes(extractStat(stats, "down="))
+                    val active = parseStatInt(stats, "active=")
+                    val nowEl = SystemClock.elapsedRealtime()
+                    val reset = up < lastUp || down < lastDown
+                    if (reset) {
+                        lastUp = -1L
+                        lastDown = -1L
+                        stallSinceMs = 0L
+                    }
+                    if (active == 0 || (lastDown >= 0 && down > lastDown)) {
+                        stallSinceMs = 0L
+                        if (lastDown >= 0 && down > lastDown && stallRestarts > 0) stallRestarts = 0
+                    } else if (lastUp >= 0 && up > lastUp && down == lastDown) {
+                        if (stallSinceMs == 0L) stallSinceMs = nowEl
+                    }
+                    if (stallSinceMs > 0L && nowEl - stallSinceMs >= STALL_TIMEOUT_MS) {
+                        stallSinceMs = 0L
+                        if (stallRestarts < MAX_STALL_RESTARTS &&
+                            nowEl - lastStallRestartMs >= STALL_RESTART_COOLDOWN_MS) {
+                            stallRestarts++
+                            lastStallRestartMs = nowEl
+                            LogManager.app(
+                                "watchdog: данные уходят в туннель, ответа нет ${STALL_TIMEOUT_MS / 1000}с " +
+                                    "-> перезапуск ядра $stallRestarts/$MAX_STALL_RESTARTS",
+                                error = true
+                            )
+                            restartProxy()
+                        } else if (stallRestarts >= MAX_STALL_RESTARTS) {
+                            LogManager.app(
+                                "watchdog: залипание туннеля, лимит перезапусков $MAX_STALL_RESTARTS исчерпан",
+                                error = true
+                            )
+                        }
+                    }
+                    lastUp = up
+                    lastDown = down
+                }
                 val now = System.currentTimeMillis()
                 if (now - lastBeatMs >= HEARTBEAT_MS) {
                     lastBeatMs = now
@@ -669,6 +766,7 @@ class TgWsProxyService : Service() {
         restartJob?.cancel(); restartJob = null
         statsJob?.cancel(); statsJob = null
         healthJob?.cancel(); healthJob = null
+        releaseLocks()
         unregisterNetworkCallback()
         if (_isRunning.value) {
             updateRunningState(false)

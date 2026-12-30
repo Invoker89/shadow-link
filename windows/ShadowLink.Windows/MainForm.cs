@@ -1228,7 +1228,8 @@ internal sealed class MainForm : Form
 
     private static string ShortLinkNetStatus(LinkNetNodeTestInfo info)
     {
-        if (info.Detail.Contains("LOGIN_REQUIRED", StringComparison.OrdinalIgnoreCase)) return "LOGIN";
+        if (info.Detail.Contains("LOGIN_REQUIRED", StringComparison.OrdinalIgnoreCase) ||
+            info.Detail.Contains("требует вход", StringComparison.OrdinalIgnoreCase)) return "вход YouTube";
         if (info.Detail.Contains("таймаут", StringComparison.OrdinalIgnoreCase)) return "таймаут";
         if (info.Detail.Contains("HTTP 403", StringComparison.OrdinalIgnoreCase)) return "HTTP 403";
         if (info.Detail.Contains("HTTP 400", StringComparison.OrdinalIgnoreCase)) return "HTTP 400";

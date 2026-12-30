@@ -187,12 +187,29 @@ internal sealed class LinkNetController : IDisposable
     {
         lock (PortLock)
         {
-            for (int attempt = 0; attempt < 30; attempt++)
+            for (int attempt = 0; attempt < 60; attempt++)
             {
+                int port;
                 var l = new TcpListener(IPAddress.Loopback, 0);
-                l.Start();
-                int port = ((IPEndPoint)l.LocalEndpoint).Port;
-                l.Stop();
+                try
+                {
+                    l.Start();
+                    port = ((IPEndPoint)l.LocalEndpoint).Port;
+                }
+                finally
+                {
+                    try { l.Stop(); } catch { }
+                }
+                // Mihomo mixed-port слушает и TCP, и UDP: порт должен быть свободен в обоих
+                // протоколах и не попадать в исключённые диапазоны Windows (Hyper-V/WSL и т.п.).
+                try
+                {
+                    using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                }
+                catch (SocketException)
+                {
+                    continue;
+                }
                 if (ReservedPorts.Add(port)) return port;
             }
         }
@@ -758,12 +775,21 @@ internal static class LinkNetProbe
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
                 var root = doc.RootElement;
                 string status = "";
-                if (root.TryGetProperty("playabilityStatus", out var pl) &&
-                    pl.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
-                    status = st.GetString() ?? "";
+                string reason = "";
+                if (root.TryGetProperty("playabilityStatus", out var pl))
+                {
+                    if (pl.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
+                        status = st.GetString() ?? "";
+                    if (pl.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String)
+                        reason = rs.GetString() ?? "";
+                }
                 if (status != "OK")
                 {
-                    detail = $"API {status}";
+                    if (string.Equals(status, "LOGIN_REQUIRED", StringComparison.OrdinalIgnoreCase))
+                        detail = "YouTube требует вход/подтверждение «не робот» для выходного IP (туннель работает)" +
+                                 (reason.Length > 0 ? $": {reason}" : "");
+                    else
+                        detail = $"API {status}" + (reason.Length > 0 ? $": {reason}" : "");
                 }
                 else
                 {
