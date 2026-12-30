@@ -55,5 +55,10 @@ Third-party components:
   https://github.com/basil00/WinDivert
   (WinDivert.dll и WinDivert64.sys поставляются в составе WinDivert-бандла Flowseal без изменений)
 
+- Wintun (Prebuilt Binaries License), Copyright (c) WireGuard LLC
+  https://www.wintun.net/ · https://github.com/WireGuard/wintun
+  License: third-party/licenses/Wintun-Prebuilt-Binaries-License.txt
+  (Windows TUN-режим Link NET использует немодифицированный wintun.dll v0.14.1 из официального архива wintun-0.14.1.zip)
+
 The GNU GPL version 3 applies to the combined work as a whole. MIT
 notices above remain valid for the respective portions.

@@ -52,6 +52,16 @@ internal static class AppPaths
         }
     }
 
+    public static string WinTunPath
+    {
+        get
+        {
+            var inEngine = Path.Combine(BaseDir, "engine", "wintun.dll");
+            if (File.Exists(inEngine)) return inEngine;
+            return Path.Combine(BaseDir, "wintun.dll");
+        }
+    }
+
     public static string EnginePath
     {
         get
@@ -84,6 +94,7 @@ internal sealed class AppSettings
     public int LinkNetPort { get; set; } = 10808;
     public string LinkNetNodeName { get; set; } = "";
     public bool LinkNetVideoRouting { get; set; } = true;
+    public string LinkNetMode { get; set; } = "proxy";
     public bool AutopilotEnabled { get; set; } = true;
     public string WinDivertPresetId { get; set; } = "general";
     public bool CrashRestorePending { get; set; }
@@ -121,6 +132,7 @@ internal sealed class AppSettings
         if (LinkNetPort is < 1024 or > 65535 || LinkNetPort == SocksPort || LinkNetPort == HttpPort)
             LinkNetPort = 10808 == SocksPort || 10808 == HttpPort ? 20808 : 10808;
         LinkNetNodeName ??= "";
+        LinkNetMode = LinkNetMode is "proxy" or "tun-youtube" or "tun-all" ? LinkNetMode : "proxy";
         WinDivertPresetId ??= "general";
         SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
         if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);

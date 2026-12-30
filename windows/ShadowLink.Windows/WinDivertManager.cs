@@ -155,6 +155,7 @@ internal sealed class WinDivertManager
             ["statusFile"] = StatusPath,
             ["logFile"] = LogPath,
             ["errFile"] = ErrPath,
+            ["parentPid"] = Environment.ProcessId,
         };
         File.WriteAllText(LaunchPath, JsonSerializer.Serialize(cfg), new UTF8Encoding(false));
 

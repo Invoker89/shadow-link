@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -166,12 +167,16 @@ internal sealed class LinkNetController : IDisposable
     private volatile bool _isRunning;
     private volatile int _port;
     private int _ctlPort;
+    private bool _tunMode;
+    private bool _tunAllTraffic;
 
     private static readonly object PortLock = new();
     private static readonly HashSet<int> ReservedPorts = new();
 
     public bool IsRunning => _isRunning;
     public int Port => _port;
+    public bool TunMode => _tunMode;
+    public bool TunAllTraffic => _tunAllTraffic;
     public string ActiveNodeName { get; private set; } = "";
 
     /// <summary>Выделяет свободный локальный порт и держит его в резерве до ReleaseFreePort.</summary>
@@ -212,7 +217,8 @@ internal sealed class LinkNetController : IDisposable
         }
     }
 
-    public async Task StartAsync(LinkNetNode node, int port, Action<string>? log, CancellationToken ct)
+    public async Task StartAsync(LinkNetNode node, int port, Action<string>? log, CancellationToken ct,
+        bool useTun = false, bool tunAllTraffic = false)
     {
         Stop();
         string core = AppPaths.LinkNetCorePath;
@@ -229,12 +235,21 @@ internal sealed class LinkNetController : IDisposable
         string workDir = Path.Combine(AppPaths.LinkNetDir, "run-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(workDir);
         _workDir = workDir;
+        _tunMode = useTun;
+        _tunAllTraffic = useTun && tunAllTraffic;
         string configPath = Path.Combine(workDir, "config.json");
         int ctlPort = ReserveFreePort();
         _ctlPort = ctlPort;
         try
         {
-            File.WriteAllText(configPath, BuildConfig(node, port, ctlPort), new UTF8Encoding(false));
+            if (useTun)
+            {
+                string wintun = AppPaths.WinTunPath;
+                if (!File.Exists(wintun))
+                    throw new FileNotFoundException("Не найден wintun.dll (engine\\wintun.dll) для TUN-режима Link NET.");
+                File.Copy(wintun, Path.Combine(workDir, "wintun.dll"), overwrite: true);
+            }
+            File.WriteAllText(configPath, BuildConfig(node, port, ctlPort, useTun, tunAllTraffic), new UTF8Encoding(false));
         }
         catch
         {
@@ -244,74 +259,194 @@ internal sealed class LinkNetController : IDisposable
             throw;
         }
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = core,
-            WorkingDirectory = workDir,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        psi.ArgumentList.Add("-d");
-        psi.ArgumentList.Add(workDir);
-        psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add(configPath);
-
-        var proc = new Process { StartInfo = psi };
         lock (_sync) _output.Clear();
-        proc.OutputDataReceived += (_, e) => OnCoreLine(e.Data, log);
-        proc.ErrorDataReceived += (_, e) => OnCoreLine(e.Data, log);
-        try
+        if (useTun)
         {
-            if (!proc.Start()) throw new InvalidOperationException("процесс ядра не запустился");
-        }
-        catch (Exception ex)
-        {
-            try { proc.Dispose(); } catch { }
-            Stop();
-            throw new InvalidOperationException("Не удалось запустить движок Link NET: " + ex.Message, ex);
-        }
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
-        lock (_sync) _process = proc;
-
-        var sw = Stopwatch.StartNew();
-        bool ready = false;
-        try
-        {
-            while (sw.ElapsedMilliseconds < 10000)
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                if (proc.HasExited) break;
-                if (await CanConnectAsync(port, ct).ConfigureAwait(false))
-                {
-                    ready = true;
-                    break;
-                }
-                await Task.Delay(120, ct).ConfigureAwait(false);
+                await StartTunProcessAsync(core, workDir, configPath, port, log, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                Stop();
+                throw;
             }
         }
-        catch (OperationCanceledException)
+        else
         {
-            Stop();
-            throw;
-        }
-        if (!ready)
-        {
-            string tail = OutputTail();
-            bool exited = proc.HasExited;
-            int code = 0;
-            try { if (exited) code = proc.ExitCode; } catch { }
-            Stop();
-            string reason = exited ? $"ядро завершилось (код {code})" : "локальный порт не открылся за 10 с";
-            throw new InvalidOperationException($"Link NET не запустился: {reason}." +
-                                                (tail.Length > 0 ? " " + tail : ""));
+            var psi = new ProcessStartInfo
+            {
+                FileName = core,
+                WorkingDirectory = workDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("-d");
+            psi.ArgumentList.Add(workDir);
+            psi.ArgumentList.Add("-f");
+            psi.ArgumentList.Add(configPath);
+
+            var proc = new Process { StartInfo = psi };
+            proc.OutputDataReceived += (_, e) => OnCoreLine(e.Data, log);
+            proc.ErrorDataReceived += (_, e) => OnCoreLine(e.Data, log);
+            try
+            {
+                if (!proc.Start()) throw new InvalidOperationException("процесс ядра не запустился");
+            }
+            catch (Exception ex)
+            {
+                try { proc.Dispose(); } catch { }
+                Stop();
+                throw new InvalidOperationException("Не удалось запустить движок Link NET: " + ex.Message, ex);
+            }
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+            lock (_sync) _process = proc;
+
+            var sw = Stopwatch.StartNew();
+            bool ready = false;
+            try
+            {
+                while (sw.ElapsedMilliseconds < 10000)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (proc.HasExited) break;
+                    if (await CanConnectAsync(port, ct).ConfigureAwait(false))
+                    {
+                        ready = true;
+                        break;
+                    }
+                    await Task.Delay(120, ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                Stop();
+                throw;
+            }
+            if (!ready)
+            {
+                string tail = OutputTail();
+                bool exited = proc.HasExited;
+                int code = 0;
+                try { if (exited) code = proc.ExitCode; } catch { }
+                Stop();
+                string reason = exited ? $"ядро завершилось (код {code})" : "локальный порт не открылся за 10 с";
+                throw new InvalidOperationException($"Link NET не запустился: {reason}." +
+                                                    (tail.Length > 0 ? " " + tail : ""));
+            }
         }
         _port = port;
         ActiveNodeName = node.Name;
         _isRunning = true;
-        log?.Invoke($"Ядро Link NET запущено: 127.0.0.1:{port} (узел {node.Name}).");
+        log?.Invoke(useTun
+            ? $"Link NET TUN запущен: 127.0.0.1:{port} (узел {node.Name}, режим {(tunAllTraffic ? "весь трафик" : "YouTube через Link NET")})."
+            : $"Ядро Link NET запущено: 127.0.0.1:{port} (узел {node.Name}).");
+    }
+
+    private async Task StartTunProcessAsync(string core, string workDir, string configPath, int port,
+        Action<string>? log, CancellationToken ct)
+    {
+        string runner = Path.Combine(AppPaths.BaseDir, "windivert", "runner.ps1");
+        if (!File.Exists(runner))
+            throw new FileNotFoundException("Не найден хелпер запуска windivert\\runner.ps1 для TUN-режима.");
+        Directory.CreateDirectory(AppPaths.LogsDir);
+        string statusPath = Path.Combine(workDir, "tun-status.json");
+        string stopPath = Path.Combine(workDir, "tun-stop.flag");
+        string launchPath = Path.Combine(workDir, "tun-launch.json");
+        string logPath = Path.Combine(AppPaths.LogsDir, "linknet-tun.log");
+        string errPath = logPath + ".err";
+        try { if (File.Exists(statusPath)) File.Delete(statusPath); } catch { }
+        try { if (File.Exists(stopPath)) File.Delete(stopPath); } catch { }
+        var cfg = new Dictionary<string, object?>
+        {
+            ["exe"] = core,
+            ["cwd"] = workDir,
+            ["args"] = new[] { "-d", workDir, "-f", configPath },
+            ["stopFile"] = stopPath,
+            ["statusFile"] = statusPath,
+            ["logFile"] = logPath,
+            ["errFile"] = errPath,
+            ["parentPid"] = Environment.ProcessId,
+        };
+        File.WriteAllText(launchPath, JsonSerializer.Serialize(cfg), new UTF8Encoding(false));
+        string psArgs = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{runner}\" -ConfigPath \"{launchPath}\"";
+        var psi = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = psArgs,
+            UseShellExecute = true,
+            Verb = "runas",
+            WindowStyle = ProcessWindowStyle.Hidden,
+        };
+        try
+        {
+            using var helper = Process.Start(psi);
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            throw new InvalidOperationException("Запуск TUN-режима Link NET отменён в окне UAC.", ex);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Не удалось запросить права администратора для TUN Link NET: " + ex.Message, ex);
+        }
+
+        var sw = Stopwatch.StartNew();
+        bool processRunning = false;
+        while (sw.ElapsedMilliseconds < 20000)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (File.Exists(statusPath))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(statusPath, Encoding.UTF8));
+                    var r = doc.RootElement;
+                    string state = r.TryGetProperty("state", out var st) ? st.GetString() ?? "" : "";
+                    if (state == "running")
+                    {
+                        processRunning = true;
+                        break;
+                    }
+                    if (state is "exited" or "error")
+                    {
+                        string msg = r.TryGetProperty("message", out var me) ? me.GetString() ?? "" : "";
+                        string tail = (ReadFileTail(logPath, 800) + " " + ReadFileTail(errPath, 800)).Trim();
+                        throw new InvalidOperationException("TUN Link NET не запустился: " +
+                            (msg.Length > 0 ? msg : "ядро завершилось") +
+                            (tail.Length > 0 ? ". " + tail : ""));
+                    }
+                }
+                catch (JsonException) { }
+            }
+            await Task.Delay(200, ct).ConfigureAwait(false);
+        }
+        if (!processRunning)
+            throw new InvalidOperationException("TUN Link NET не запустился: таймаут ожидания (проверьте UAC и linknet-tun.log).");
+        while (sw.ElapsedMilliseconds < 25000)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await CanConnectAsync(port, ct).ConfigureAwait(false)) return;
+            await Task.Delay(200, ct).ConfigureAwait(false);
+        }
+        throw new InvalidOperationException("TUN Link NET запущен, но локальный порт не открылся за 25 с.");
+    }
+
+    private static string ReadFileTail(string path, int maxChars)
+    {
+        try
+        {
+            if (!File.Exists(path)) return "";
+            string text = File.ReadAllText(path, Encoding.UTF8).Trim();
+            return text.Length > maxChars ? text[^maxChars..] : text;
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     public void Stop()
@@ -322,11 +457,32 @@ internal sealed class LinkNetController : IDisposable
             p = _process;
             _process = null;
         }
+        bool tun = _tunMode;
+        _tunMode = false;
+        _tunAllTraffic = false;
         _isRunning = false;
         _port = 0;
         int ctl = _ctlPort;
         _ctlPort = 0;
         if (ctl > 0) ReleaseFreePort(ctl);
+        if (tun && _workDir != null)
+        {
+            try { File.WriteAllText(Path.Combine(_workDir, "tun-stop.flag"), "stop", Encoding.ASCII); } catch { }
+            var sw = Stopwatch.StartNew();
+            string statusPath = Path.Combine(_workDir, "tun-status.json");
+            while (sw.ElapsedMilliseconds < 6000)
+            {
+                if (!File.Exists(statusPath)) break;
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(statusPath, Encoding.UTF8));
+                    string state = doc.RootElement.TryGetProperty("state", out var st) ? st.GetString() ?? "" : "";
+                    if (state != "running") break;
+                }
+                catch { break; }
+                Thread.Sleep(150);
+            }
+        }
         if (p != null)
         {
             try
@@ -397,7 +553,8 @@ internal sealed class LinkNetController : IDisposable
         }
     }
 
-    private static string BuildConfig(LinkNetNode node, int port, int ctlPort)
+    private static string BuildConfig(LinkNetNode node, int port, int ctlPort, bool useTun = false,
+        bool tunAllTraffic = false)
     {
         var sb = new StringBuilder();
         sb.AppendLine("{");
@@ -415,7 +572,49 @@ internal sealed class LinkNetController : IDisposable
         sb.Append("    {\"name\": \"LINKNET\", \"type\": \"select\", \"proxies\": [")
             .Append(JsonSerializer.Serialize(node.Name)).AppendLine("]}");
         sb.AppendLine("  ],");
-        sb.AppendLine("  \"rules\": [\"MATCH,LINKNET\"]");
+        if (useTun)
+        {
+            sb.AppendLine("  \"dns\": {");
+            sb.AppendLine("    \"enable\": true,");
+            sb.AppendLine("    \"ipv6\": false,");
+            sb.AppendLine("    \"enhanced-mode\": \"fake-ip\",");
+            sb.AppendLine("    \"fake-ip-range\": \"198.18.0.1/16\",");
+            sb.AppendLine("    \"fake-ip-filter\": [\"*.lan\", \"*.local\", \"+.msftconnecttest.com\", \"+.msftncsi.com\", \"+.pool.ntp.org\"],");
+            sb.AppendLine("    \"nameserver\": [\"https://dns.google/dns-query\", \"https://cloudflare-dns.com/dns-query\"],");
+            sb.AppendLine("    \"fallback\": [\"https://dns.google/dns-query\", \"https://1.1.1.1/dns-query\"]");
+            sb.AppendLine("  },");
+            sb.AppendLine("  \"tun\": {");
+            sb.AppendLine("    \"enable\": true,");
+            sb.AppendLine("    \"stack\": \"system\",");
+            sb.AppendLine("    \"device\": \"ShadowLink\",");
+            sb.AppendLine("    \"auto-route\": true,");
+            sb.AppendLine("    \"auto-detect-interface\": true,");
+            sb.AppendLine("    \"strict-route\": false,");
+            sb.AppendLine("    \"dns-hijack\": [\"any:53\", \"tcp://any:53\"],");
+            sb.AppendLine("    \"mtu\": 1500");
+            sb.AppendLine("  },");
+            if (tunAllTraffic)
+            {
+                sb.AppendLine("  \"rules\": [\"MATCH,LINKNET\"]");
+            }
+            else
+            {
+                sb.AppendLine("  \"rules\": [");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,youtube.com,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,youtu.be,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,youtube-nocookie.com,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,googlevideo.com,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,c.youtube.com,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN-SUFFIX,ytimg.com,LINKNET\",");
+                sb.AppendLine("    \"DOMAIN,youtubei.googleapis.com,LINKNET\",");
+                sb.AppendLine("    \"MATCH,DIRECT\"");
+                sb.AppendLine("  ]");
+            }
+        }
+        else
+        {
+            sb.AppendLine("  \"rules\": [\"MATCH,LINKNET\"]");
+        }
         sb.AppendLine("}");
         return sb.ToString();
     }

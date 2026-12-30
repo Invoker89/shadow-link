@@ -36,6 +36,8 @@ try {
     $logFile = [string]$cfg.logFile
     $errFile = [string]$cfg.errFile
     $argList = @($cfg.args | ForEach-Object { [string]$_ })
+    $parentPid = 0
+    if ($cfg.PSObject.Properties.Name -contains 'parentPid') { $parentPid = [int]$cfg.parentPid }
 
     Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue
     $logDir = Split-Path -Parent $logFile
@@ -56,6 +58,10 @@ try {
 
     while (-not $p.HasExited) {
         if (Test-Path -LiteralPath $stopFile) { break }
+        if ($parentPid -gt 0) {
+            $parent = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+            if ($null -eq $parent) { break }
+        }
         Start-Sleep -Milliseconds 250
     }
     if (-not $p.HasExited) {

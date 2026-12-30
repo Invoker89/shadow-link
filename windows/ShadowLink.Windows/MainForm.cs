@@ -91,6 +91,7 @@ internal sealed class MainForm : Form
     private List<LinkNetNode> _linkNetNodes = new();
     private DataGridView _gridLinkNet = null!;
     private NumericUpDown _numLinkNetPort = null!;
+    private ComboBox _cmbLinkNetMode = null!;
     private CheckBox _chkLinkNetVideo = null!;
     private Button _btnLinkNetRefresh = null!;
     private Button _btnLinkNetTest = null!;
@@ -770,7 +771,7 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 186));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 218));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
@@ -790,26 +791,41 @@ internal sealed class MainForm : Form
             Text = "127.0.0.1 · SOCKS5/HTTP", Location = new Point(280, 30), AutoSize = true,
             ForeColor = Color.FromArgb(90, 96, 108),
         };
+        var lblMode = new Label { Text = "Режим:", Location = new Point(460, 30), AutoSize = true };
+        _cmbLinkNetMode = new ComboBox
+        {
+            Location = new Point(520, 26), Size = new Size(460, 26), DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+        _cmbLinkNetMode.Items.Add("Прокси + YouTube через DPI-мост (как раньше)");
+        _cmbLinkNetMode.Items.Add("TUN (wintun): только YouTube, UAC");
+        _cmbLinkNetMode.Items.Add("TUN (wintun): весь трафик, UAC");
+        _cmbLinkNetMode.SelectedIndex = 0;
+        _cmbLinkNetMode.SelectedIndexChanged += (_, _) =>
+        {
+            if (_loadingUi) return;
+            CollectSettingsFromUi();
+            UpdateLinkNetUi();
+        };
         _chkLinkNetVideo = new CheckBox
         {
             Text = "YouTube (youtube.com, googlevideo, youtubei) через Link NET",
-            Location = new Point(12, 62), AutoSize = true, Checked = true,
+            Location = new Point(12, 94), AutoSize = true, Checked = true,
         };
         _chkLinkNetVideo.CheckedChanged += (_, _) => { if (!_loadingUi) CollectSettingsFromUi(); };
 
         _btnLinkNetRefresh = new Button
         {
-            Text = "↻ Обновить список", Location = new Point(12, 96), Size = new Size(152, 34),
+            Text = "↻ Обновить список", Location = new Point(12, 128), Size = new Size(152, 34),
         };
         _btnLinkNetRefresh.Click += async (_, _) => await RefreshLinkNetNodesAsync(auto: false);
         _btnLinkNetTest = new Button
         {
-            Text = "Проверить узел", Location = new Point(172, 96), Size = new Size(126, 34),
+            Text = "Проверить узел", Location = new Point(172, 128), Size = new Size(126, 34),
         };
         _btnLinkNetTest.Click += async (_, _) => await TestLinkNetAsync();
         _btnLinkNetAutoPick = new Button
         {
-            Text = "Автоподбор узла", Location = new Point(306, 96), Size = new Size(150, 34),
+            Text = "Автоподбор узла", Location = new Point(306, 128), Size = new Size(150, 34),
         };
         _btnLinkNetAutoPick.Click += async (_, _) =>
         {
@@ -818,7 +834,7 @@ internal sealed class MainForm : Form
         };
         _btnLinkNetStart = new Button
         {
-            Text = "▶  Запустить Link NET", Location = new Point(464, 96), Size = new Size(170, 34),
+            Text = "▶  Запустить Link NET", Location = new Point(464, 128), Size = new Size(170, 34),
             BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
         };
@@ -826,24 +842,24 @@ internal sealed class MainForm : Form
         _btnLinkNetStart.Click += async (_, _) => await StartLinkNetAsync();
         _btnLinkNetStop = new Button
         {
-            Text = "■  Остановить", Location = new Point(642, 96), Size = new Size(112, 34), Enabled = false,
+            Text = "■  Остановить", Location = new Point(642, 128), Size = new Size(112, 34), Enabled = false,
         };
         _btnLinkNetStop.Click += (_, _) => StopLinkNetFromUi();
         _lblLinkNetStatus = new Label
         {
-            Text = "Готов", Location = new Point(606, 68), Size = new Size(420, 24),
+            Text = "Готов", Location = new Point(606, 62), Size = new Size(420, 24),
             AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
         };
         var hint = new Label
         {
-            Text = "«Автоподбор узла» сам проверит список и выберет рабочий узел; «Запустить Link NET» тоже " +
-                   "сначала проверит выбранный узел и при неудаче подберёт другой. Для видео нужен запущенный DPI-мост.",
-            Location = new Point(12, 140), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
+            Text = "Прокси-режим поднимает локальный SOCKS/HTTP и маршрутизирует YouTube через DPI-мост. TUN-режим (wintun) перехватывает трафик " +
+                   "всей системы или только YouTube и требует прав администратора (UAC); в TUN-режиме DPI-мост не нужен. WinDivert и TUN одновременно не запускаются.",
+            Location = new Point(12, 172), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
             AutoEllipsis = true,
         };
         top.Controls.AddRange(new Control[]
         {
-            lblPort, _numLinkNetPort, lblPortHint, _chkLinkNetVideo,
+            lblPort, _numLinkNetPort, lblPortHint, lblMode, _cmbLinkNetMode, _chkLinkNetVideo,
             _btnLinkNetRefresh, _btnLinkNetTest, _btnLinkNetAutoPick, _btnLinkNetStart, _btnLinkNetStop,
             _lblLinkNetStatus, hint,
         });
@@ -852,7 +868,7 @@ internal sealed class MainForm : Form
         {
             int Sc(int v) => (int)Math.Round(v * _uiScale);
             int x = Math.Max(Sc(12), top.ClientSize.Width - Sc(8) - Sc(420));
-            _lblLinkNetStatus.Bounds = new Rectangle(x, Sc(68), Sc(420), Sc(24));
+            _lblLinkNetStatus.Bounds = new Rectangle(x, Sc(62), Sc(420), Sc(24));
         }
         top.Layout += (_, _) => LayoutLinkNetTop();
         _layoutActions.Add(LayoutLinkNetTop);
@@ -1042,6 +1058,35 @@ internal sealed class MainForm : Form
         }
     }
 
+    private string GetLinkNetMode()
+    {
+        if (_cmbLinkNetMode == null || _cmbLinkNetMode.SelectedIndex < 0) return "proxy";
+        return _cmbLinkNetMode.SelectedIndex switch
+        {
+            1 => "tun-youtube",
+            2 => "tun-all",
+            _ => "proxy",
+        };
+    }
+
+    private void SetLinkNetMode(string? mode)
+    {
+        if (_cmbLinkNetMode == null) return;
+        _cmbLinkNetMode.SelectedIndex = mode switch
+        {
+            "tun-youtube" => 1,
+            "tun-all" => 2,
+            _ => 0,
+        };
+    }
+
+    private bool IsYouTubeViaLinkNetActive()
+    {
+        if (!_linkNet.IsRunning) return false;
+        if (_linkNet.TunMode) return !_linkNet.TunAllTraffic;
+        return _settings.LinkNetVideoRouting || GetLinkNetMode() == "tun-youtube";
+    }
+
     private void UpdateLinkNetUi()
     {
         if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return;
@@ -1056,9 +1101,16 @@ internal sealed class MainForm : Form
         _btnLinkNetStop!.Enabled = !_linkNetBusy && running;
         _gridLinkNet.Enabled = !_linkNetBusy && !running;
         _numLinkNetPort!.Enabled = !_linkNetBusy && !running;
+        _cmbLinkNetMode!.Enabled = !_linkNetBusy && !running;
+        _chkLinkNetVideo!.Enabled = !_linkNetBusy && !running && GetLinkNetMode() == "proxy";
         if (_linkNetBusy) return;
         if (running)
-            _lblLinkNetStatus!.Text = $"Link NET запущен · 127.0.0.1:{_linkNet.Port}";
+        {
+            string modeLabel = _linkNet.TunMode
+                ? (_linkNet.TunAllTraffic ? "Link NET TUN · весь трафик" : "Link NET TUN · YouTube")
+                : "Link NET запущен";
+            _lblLinkNetStatus!.Text = $"{modeLabel} · 127.0.0.1:{_linkNet.Port}";
+        }
         else if (_linkNetProbeSummary.Length > 0)
             _lblLinkNetStatus!.Text = _linkNetProbeSummary;
         else if (node != null)
@@ -1122,6 +1174,20 @@ internal sealed class MainForm : Form
             return;
         }
         CollectSettingsFromUi();
+        string mode = GetLinkNetMode();
+        bool useTun = mode != "proxy";
+        if (useTun && _winDivert.GetState().Running)
+        {
+            MessageBox.Show(this, "Сначала остановите WinDivert на вкладке «WinDivert · весь ПК» — TUN и WinDivert одновременно не запускаются.",
+                "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (mode == "tun-all" && _running)
+        {
+            MessageBox.Show(this, "Режим «TUN · весь трафик» заменяет DPI-мост: сначала остановите DPI или выберите режим «только YouTube».",
+                "Link NET", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         _settings.Save();
         var cached = LinkNetTestStore.Get(node.Name);
         if (cached == null || !cached.Ok || !LinkNetTestStore.IsFresh(cached))
@@ -1134,24 +1200,38 @@ internal sealed class MainForm : Form
     }
 
     private async Task<bool> StartLinkNetCoreAsync(LinkNetNode node, int port, bool showError = true,
-        bool fromDpiStart = false)
+        bool fromDpiStart = false, string? modeOverride = null)
     {
+        string mode = modeOverride ?? GetLinkNetMode();
+        bool useTun = mode != "proxy";
+        bool tunAll = mode == "tun-all";
         _linkNetBusy = true;
         _linkNetProbeSummary = "";
-        _lblLinkNetStatus!.Text = "Запуск Link NET…";
+        _lblLinkNetStatus!.Text = useTun ? "Запуск Link NET TUN (подтвердите UAC)…" : "Запуск Link NET…";
         UpdateLinkNetUi();
-        AppendLog($"Link NET: запускаю узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…");
+        AppendLog(useTun
+            ? $"Link NET: запускаю TUN-режим ({(tunAll ? "весь трафик" : "только YouTube")}), узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…"
+            : $"Link NET: запускаю узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…");
         try
         {
-            await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None);
+            await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None,
+                useTun, tunAll);
             var info = LinkNetTestStore.Get(node.Name);
             _linkNetProbeSummary = info != null && info.Ok ? $"Узел OK · {info.Kbps} КБ/с" : "";
-            AppendLog($"Link NET запущен: 127.0.0.1:{port}, узел {node.Name}. " +
-                      (_settings.LinkNetVideoRouting
-                          ? "Трафик YouTube/видео пойдёт через туннель."
-                          : "Маршрутизация YouTube через Link NET выключена."));
-            if (_settings.LinkNetVideoRouting && !_running && !fromDpiStart)
-                AppendLog("Link NET: DPI-мост сейчас не запущен — запустите DPI (вкладка «DPI · Shadow»), чтобы браузер пошёл через Link NET.");
+            if (useTun)
+            {
+                AppendLog($"Link NET TUN запущен: {(tunAll ? "весь трафик системы" : "трафик YouTube")} идёт через узел {node.Name}; " +
+                          $"адаптер ShadowLink, локальный порт 127.0.0.1:{port}.");
+            }
+            else
+            {
+                AppendLog($"Link NET запущен: 127.0.0.1:{port}, узел {node.Name}. " +
+                          (_settings.LinkNetVideoRouting
+                              ? "Трафик YouTube/видео пойдёт через туннель."
+                              : "Маршрутизация YouTube через Link NET выключена."));
+                if (_settings.LinkNetVideoRouting && !_running && !fromDpiStart)
+                    AppendLog("Link NET: DPI-мост сейчас не запущен — запустите DPI (вкладка «DPI · Shadow»), чтобы браузер пошёл через Link NET.");
+            }
             return true;
         }
         catch (Exception ex)
@@ -1170,7 +1250,7 @@ internal sealed class MainForm : Form
 
     private async Task EnsureLinkNetForDpiAsync(CancellationToken ct)
     {
-        if (_linkNet.IsRunning || !_settings.LinkNetVideoRouting) return;
+        if (_linkNet.IsRunning || !_settings.LinkNetVideoRouting || GetLinkNetMode() != "proxy") return;
         if (_linkNetNodes.Count == 0)
         {
             _linkNetNodes = LinkNetFeed.LoadCache();
@@ -1611,6 +1691,7 @@ internal sealed class MainForm : Form
             _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
             _chkAutopilot.Checked = _settings.AutopilotEnabled;
             _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+            SetLinkNetMode(_settings.LinkNetMode);
             _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
             if (_cmbWinDivertPreset.Items.Count > 0)
             {
@@ -1643,6 +1724,7 @@ internal sealed class MainForm : Form
         _settings.PodborDynamicGgc = _chkPodborGgc.Checked;
         _settings.AutopilotEnabled = _chkAutopilot.Checked;
         _settings.LinkNetPort = (int)_numLinkNetPort.Value;
+        _settings.LinkNetMode = GetLinkNetMode();
         _settings.LinkNetVideoRouting = _chkLinkNetVideo.Checked;
         var linkNetNode = GetSelectedLinkNetNode();
         if (linkNetNode != null) _settings.LinkNetNodeName = linkNetNode.Name;
@@ -1767,6 +1849,12 @@ internal sealed class MainForm : Form
                 "Shadow Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        if (_linkNet.IsRunning && _linkNet.TunMode && _linkNet.TunAllTraffic)
+        {
+            MessageBox.Show(this, "Link NET работает в режиме TUN «весь трафик» — сначала остановите его или выберите режим «только YouTube».",
+                "Shadow Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(_txtCommand.Text))
         {
             MessageBox.Show(this, "Выберите стратегию или введите команду.", "Shadow Link",
@@ -1821,7 +1909,7 @@ internal sealed class MainForm : Form
             await _engine.StartAsync(AppPaths.EnginePath, args, AppPaths.BaseDir, AppPaths.DpiLogPath, socksPort, 8000, ct);
 
             _bridge = new HttpBridge(httpPort, socksPort, hostMapPath, _chkDoh.Checked, AppendLog,
-                () => _settings.LinkNetVideoRouting && _linkNet.IsRunning ? _linkNet.Port : 0);
+                () => IsYouTubeViaLinkNetActive() ? _linkNet.Port : 0);
             try
             {
                 _bridge.Start();
@@ -1832,7 +1920,7 @@ internal sealed class MainForm : Form
                     $"Не удалось открыть HTTP-порт 127.0.0.1:{httpPort}: {ex.Message}", ex);
             }
 
-            if (_settings.LinkNetVideoRouting && !_linkNet.IsRunning)
+            if (_settings.LinkNetVideoRouting && !_linkNet.IsRunning && GetLinkNetMode() == "proxy")
                 await EnsureLinkNetForDpiAsync(ct);
 
             if (_chkSystemProxy.Checked)
@@ -2324,7 +2412,7 @@ internal sealed class MainForm : Form
                 AppendLog($"Автопилот: сбой проверки DPI ({_autopilotFails}/2): {dpi.Detail}");
             }
 
-            bool linkNetActive = _settings.LinkNetVideoRouting && _linkNet.IsRunning;
+            bool linkNetActive = IsYouTubeViaLinkNetActive();
             if (linkNetActive)
             {
                 LinkNetProbeResult ln;
@@ -2436,6 +2524,7 @@ internal sealed class MainForm : Form
         try
         {
             AppendLog("Автопилот: переподбираю узел Link NET…");
+            string mode = _linkNet.TunMode ? (_linkNet.TunAllTraffic ? "tun-all" : "tun-youtube") : "proxy";
             _linkNet.Stop();
             _linkNetProbeSummary = "";
             var node = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 3);
@@ -2445,7 +2534,8 @@ internal sealed class MainForm : Form
                 return;
             }
             int port = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
-            bool ok = await StartLinkNetCoreAsync(node, port, showError: false, fromDpiStart: true);
+            bool ok = await StartLinkNetCoreAsync(node, port, showError: false, fromDpiStart: true,
+                modeOverride: mode);
             if (ok) AppendLog($"Автопилот: Link NET перезапущен на узле {node.Name}.");
             else AppendLog("Автопилот: не удалось перезапустить Link NET.");
         }

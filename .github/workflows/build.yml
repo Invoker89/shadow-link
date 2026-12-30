@@ -145,6 +145,19 @@ jobs:
           & windows\engine\mihomo.exe -v
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Download Wintun TUN driver (pinned)
+        shell: pwsh
+        run: |
+          curl.exe -L --fail --silent --show-error --retry 4 --retry-delay 3 --max-time 300 -o wintun.zip 'https://www.wintun.net/builds/wintun-0.14.1.zip'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path wintun.zip)) { throw "wintun download failed" }
+          $sha = (Get-FileHash wintun.zip -Algorithm SHA256).Hash
+          if ($sha -ne '07C256185D6EE3652E09FA55C0B673E2624B565E02C4B9091C79CA7D2F24EF51') {
+            throw "wintun zip hash mismatch: $sha"
+          }
+          Expand-Archive wintun.zip -DestinationPath wintun-dl -Force
+          Copy-Item wintun-dl\wintun\bin\amd64\wintun.dll windows\engine\wintun.dll -Force
+          Get-Item windows\engine\wintun.dll | Select-Object FullName, Length
+
       - name: Download WinDivert bundle (Flowseal zapret-win, pinned)
         shell: pwsh
         run: |
@@ -170,6 +183,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\windows\app\engine | Out-Null
           Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe -Force
           Copy-Item windows\engine\mihomo.exe dist\windows\app\engine\mihomo.exe -Force
+          Copy-Item windows\engine\wintun.dll dist\windows\app\engine\wintun.dll -Force
           New-Item -ItemType Directory -Force -Path dist\windows\app\windivert | Out-Null
           Copy-Item windivert-bundle\* dist\windows\app\windivert -Recurse -Force
           Copy-Item windows\ShadowLink.Windows\WinDivert\* dist\windows\app\windivert -Force
