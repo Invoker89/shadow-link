@@ -37,11 +37,14 @@ internal static class StrategyPacks
 
     public static readonly SiteListInfo[] SiteLists =
     {
+        new("chatgpt", "ChatGPT", "proxytest_chatgpt.sites", "chatgpt.com, openai.com, API и CDN"),
+        new("claude", "Claude", "proxytest_claude.sites", "claude.ai, anthropic.com и API"),
         new("cloudflare", "Cloudflare", "proxytest_cloudflare.sites", "Cloudflare и связанные сервисы"),
         new("discord", "Discord", "proxytest_discord.sites", "Discord, CDN и голосовые серверы"),
         new("general", "Общие", "proxytest_general.sites", "Базовые проверенные домены"),
         new("googlevideo", "Googlevideo", "proxytest_googlevideo.sites", "CDN видеопотоков YouTube"),
         new("instagram", "Instagram", "proxytest_instagram.sites", "Instagram и CDN"),
+        new("mistral", "Mistral (Vibe)", "proxytest_mistral.sites", "chat.mistral.ai, api.mistral.ai и Vibe"),
         new("opencode", "OpenCode", "proxytest_opencode.sites", "opencode.ai, opentunnel.xyz, rune.ai"),
         new("social", "Соцсети", "proxytest_social.sites", "Социальные сети и сервисы"),
         new("telegram", "Telegram", "proxytest_telegram.sites", "Telegram и web.telegram.org"),

@@ -20,7 +20,7 @@ Shadow Link основан на двух открытых проектах:
 
 - VPN (TUN + локальный DoH) и локальный SOCKS-прокси.
 - Наборы стратегий **Zapret2**, **Основной**, **Резерв**, **DreddTV** (TCP-only стратегии с полным отсечением QUIC, идеи из DreddZapretTV); в «Подборе» выбираются галочками в любой комбинации (кнопка ОК применяет выбор). Поддерживаются `{blob:...}` и `{sni}` и пользовательские команды.
-- **Списки доменов:** Cloudflare, Discord, General, Googlevideo, Instagram, OpenCode (`opencode.ai`, `models.opencode.ai`, `opentunnel.xyz`, `rune.ai`, `agentlabs.cc`), Social, Telegram, WhatsApp, YouTube.
+- **Списки доменов:** ChatGPT, Claude, Cloudflare, Discord, General, Googlevideo, Instagram, Mistral (Vibe), OpenCode (`opencode.ai`, `models.opencode.ai`, `opentunnel.xyz`, `rune.ai`, `agentlabs.cc`), Social, Telegram, WhatsApp, YouTube.
 - **Профили по доменам:** отдельная стратегия для выбранных хостов; есть пресет **OpenCode Android** (`opentunnel.xyz`, `opencode.ai`, `rune.ai`, `iroh.link`).
 - **«Подбор стратегий»:** полная HTTPS-проверка сайтов, Blockcheck2-классификация сети, проверка реальной Range-загрузки видео с `googlevideo`, учёт `youtubei.googleapis.com` (API приложения YouTube), динамическое обнаружение текущего GGC-узла через `redirector.googlevideo.com/report_mapping` (`rr1---sn-*.googlevideo.com`), перебор нескольких IP из host-map, перепроверка лучших кандидатов и доводка стратегии.
 - **DoH в VPN:** Cloudflare, Google, Quad9, AdGuard или свой URL; режим «Авто» выбирает провайдера по задержке до GGC.
@@ -29,7 +29,7 @@ Shadow Link основан на двух открытых проектах:
 - **Watchdog:** мелкие зависшие `googlevideo`-соединения (<64 КБ) закрываются после 10 с простоя; уже отдавшие данные потоки (>=64 КБ) не обрываются по таймауту.
 - **TG WS:** локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
 
-### DPI · Shadow для Windows (0.2.2)
+### DPI · Shadow для Windows (0.2.3)
 
 - Отдельное приложение `ShadowLink.exe` (WinForms, .NET 8, self-contained) в папке `windows/`: запуск/остановка `ciadpi.exe`, выбор стратегии из наборов **Zapret2 / Основной / Резерв / DreddTV**, редактирование команды, подстановка `{blob:...}`, `{sni}` и путей к blob-файлам.
 - Локальный **SOCKS5-прокси** (`ciadpi.exe`) + встроенный **HTTP-прокси** (CONNECT и обычный HTTP → SOCKS5); кнопка включает **системный прокси Windows** и восстанавливает прежние настройки при остановке/закрытии.
@@ -40,7 +40,7 @@ Shadow Link основан на двух открытых проектах:
 - Ограничение этапа: системный прокси охватывает браузеры и приложения, использующие настройки прокси Windows; приложения, работающие напрямую через TUN/VPN, требуют следующего этапа (TUN/WinDivert) или ручного указания SOCKS `127.0.0.1:1080`.
 - **Ограничение GGC-узлов (важно для видео):** YouTube назначает роликам конкретные узлы `rr*---sn-*` (и ссылка подписана на узел; у части роликов узел может меняться между запросами). Часть GGC-диапазонов (например `sn-2oi5h5`, `sn-aj5goc`, `sn-aj5go5`, `sn-u1i5h5`, `sn-2oh0j5`, `sn-ajh0j5`, `sn-h0jeenek`) у провайдера недоступна на уровне IP/TLS — DPI-стратегия это не обходит, подмена узла даёт `400/403` или редирект на такой же недоступный узел. Играют ролики/Shorts, назначенные на доступные узлы (`sn-i5h7lnl6`, `sn-h0jelne6/7`, `sn-i5h7lner`, `sn-i5heen7s/z` и т.п.); «Подбор» показывает долю доступных хостов и предупреждает об этом. Для видео на заблокированных узлах включите **Link NET** (вкладка «Туннель · Link NET») и оставьте галочку маршрутизации YouTube — «Автоподбор узла» или «Запустить Link NET» сами проверят и выберут рабочий узел.
 
-### Туннель · Link NET для Windows (0.2.2)
+### Туннель · Link NET для Windows (0.2.3)
 
 - Вкладка **«Туннель · Link NET»** в `ShadowLink.exe`: публичный список узлов Link NET (загрузка с обновлением и кэш в `%LOCALAPPDATA%\ShadowLink\linknet-nodes.json`), выбор узла (VLESS Reality, Shadowsocks, Hysteria/Hysteria2, AnyTLS, SOCKS5), локальный SOCKS5/HTTP на `127.0.0.1` (порт по умолчанию 10808).
 - Ядро туннеля — `mihomo.exe` (Mihomo v1.19.36, GPL-3.0) в `engine/` рядом с `ciadpi.exe`; CI скачивает закреплённую версию и проверяет SHA-256, приложение запускает ядро без окна и останавливает при выходе.
@@ -59,7 +59,7 @@ Shadow Link основан на двух открытых проектах:
 
 ## Сборка
 
-Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.2.2-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
+Каждый пуш в `main` собирается GitHub Actions и публикует release с подписанным Android APK (`shadow-link-<версия>-<abi>.apk`) и Windows-сборкой (`shadow-link-0.2.3-windows-x64.zip`). Коммит с `[skip ci]` сборку пропускает. APK при необходимости можно скачать отдельно из release.
 
 Локально Android:
 
@@ -88,7 +88,7 @@ dotnet publish windows\ShadowLink.Windows\ShadowLink.Windows.csproj -c Release -
 Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe
 # 3. Ядро Link NET для Windows: mihomo.exe v1.19.36 в windows\engine (в CI скачивается автоматически)
 Copy-Item windows\engine\mihomo.exe dist\windows\app\engine\mihomo.exe
-Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.2.2-windows-x64.zip
+Compress-Archive -Path dist\windows\app\* -DestinationPath dist\shadow-link-0.2.3-windows-x64.zip
 ```
 
 ## Структура

@@ -16,6 +16,14 @@ object DomainListUtils {
         else -> setOf("youtube", "googlevideo")
     }
 
+    private fun builtInDisplayName(id: String): String = when (id) {
+        "chatgpt" -> "ChatGPT"
+        "claude" -> "Claude"
+        "mistral" -> "Mistral (Vibe)"
+        "opencode" -> "OpenCode"
+        else -> id.replaceFirstChar { it.uppercase() }
+    }
+
     fun syncLists(context: Context) {
         val currentLists = getAllLists(context).toMutableList()
 
@@ -49,7 +57,7 @@ object DomainListUtils {
                     currentLists.add(
                         DomainList(
                             id = id,
-                            name = id.replaceFirstChar { it.uppercase() },
+                            name = builtInDisplayName(id),
                             domains = domains,
                             isActive = id in getDefaultActiveIds(SettingsUtils.getCurrentLanguage(context)),
                             isBuiltIn = true
