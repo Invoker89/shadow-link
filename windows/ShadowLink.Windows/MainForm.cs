@@ -8,7 +8,7 @@ namespace ShadowLink.Windows;
 internal sealed record PodborHistoryItem(
     string PackId, string PackTitle, int Index, string Command,
     bool ApiOk, bool YoutubeOk, bool VideoOk, int HostsOk, int HostsTested,
-    long VideoKbps, long VideoBytes, long Score, string Detail);
+    long VideoKbps, long VideoBytes, long Score, string Detail, int HostsStable = 0);
 
 internal sealed class MainForm : Form
 {
@@ -29,6 +29,19 @@ internal sealed class MainForm : Form
     private string _lastDpiLogText = "";
     private readonly List<PodborResult> _podborResults = new();
     private StrategyEntry? _selectedEntry;
+    private readonly string _networkKey;
+    private readonly string _networkLabel;
+
+    // Автопилот стратегии (canary)
+    private CheckBox _chkAutopilot = null!;
+    private System.Windows.Forms.Timer? _autopilotTimer;
+    private DateTime _autopilotNextUtc = DateTime.MinValue;
+    private DateTime _autopilotLastSwitchUtc = DateTime.MinValue;
+    private DateTime _autopilotLastOkLogUtc = DateTime.MinValue;
+    private bool _autopilotBusy;
+    private int _autopilotFails;
+    private int _autopilotLinkNetFails;
+    private readonly HashSet<string> _autopilotFailedCommands = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions PodborHistoryJson = new()
     {
@@ -36,7 +49,7 @@ internal sealed class MainForm : Form
         PropertyNameCaseInsensitive = true,
     };
 
-    private static string PodborHistoryPath => Path.Combine(AppPaths.DataDir, "podbor-history.json");
+    private string PodborHistoryPath => NetworkIdentity.HistoryPath(_networkKey);
 
     private TabControl _tabs = null!;
 
@@ -94,6 +107,9 @@ internal sealed class MainForm : Form
     {
         AppPaths.EnsureDirectories();
         _settings = AppSettings.Load();
+        var net = NetworkIdentity.Current();
+        _networkKey = net.Key;
+        _networkLabel = net.Label;
         AutoScaleMode = AutoScaleMode.None;
         Text = "Shadow Link · DPI для Windows";
         Font = new Font("Segoe UI", 9.5f);
@@ -120,12 +136,17 @@ internal sealed class MainForm : Form
         _dpiLogTimer.Tick += (_, _) => RefreshDpiLog(force: false);
         _dpiLogTimer.Start();
 
+        _autopilotTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+        _autopilotTimer.Tick += async (_, _) => await AutopilotTickAsync();
+        _autopilotTimer.Start();
+
         FormClosing += MainForm_FormClosing;
         Shown += (_, _) =>
         {
             RefreshDpiLog(force: true);
             AppendLog("Shadow Link для Windows запущен. Выберите стратегию и нажмите «Запустить».");
             AppendLog($"Движок: {AppPaths.EnginePath}");
+            AppendLog($"Сеть: {_networkLabel}; история «Подбора» хранится отдельно для этой сети.");
             try
             {
                 bool stale = !File.Exists(AppPaths.LinkNetNodesPath) ||
@@ -133,6 +154,7 @@ internal sealed class MainForm : Form
                 if (stale) _ = RefreshLinkNetNodesAsync(auto: true);
             }
             catch { }
+            _ = RefreshCatalogOnStartupAsync();
         };
     }
 
@@ -292,10 +314,29 @@ internal sealed class MainForm : Form
         grpEngine.Controls.Add(_chkSystemProxy);
         grpEngine.Controls.Add(_chkDoh);
 
+        _chkAutopilot = new CheckBox
+        {
+            Text = "Автопилот: проверять стратегию и переключать при сбое",
+            Location = new Point(12, 100), AutoSize = true, Checked = true,
+        };
+        _chkAutopilot.CheckedChanged += (_, _) =>
+        {
+            if (_loadingUi) return;
+            CollectSettingsFromUi();
+            _autopilotNextUtc = DateTime.UtcNow;
+            _autopilotFails = 0;
+            _autopilotLinkNetFails = 0;
+        };
+        new ToolTip().SetToolTip(_chkAutopilot,
+            "Canary-проверка работает через 3 минуты после запуска DPI: YouTube API + 256 КБ видео. " +
+            "После двух сбоев подряд приложение переключится на следующую лучшую стратегию из истории «Подбора» " +
+            "или переподберёт узел Link NET.");
+        grpEngine.Controls.Add(_chkAutopilot);
+
         _btnStart = new Button
         {
             Text = "▶  Запустить",
-            Location = new Point(12, 115), Size = new Size(126, 34),
+            Location = new Point(12, 126), Size = new Size(126, 32),
             BackColor = Color.FromArgb(37, 99, 235), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
         };
@@ -304,13 +345,13 @@ internal sealed class MainForm : Form
         _btnStop = new Button
         {
             Text = "■  Остановить",
-            Location = new Point(144, 115), Size = new Size(106, 34), Enabled = false,
+            Location = new Point(144, 126), Size = new Size(106, 32), Enabled = false,
         };
         _btnStop.Click += async (_, _) => await StopDpiAsync(userInitiated: true);
         _btnOpenYoutube = new Button
         {
             Text = "YouTube",
-            Location = new Point(256, 115), Size = new Size(122, 34),
+            Location = new Point(256, 126), Size = new Size(122, 32),
             Tag = "youtube",
         };
         new ToolTip().SetToolTip(_btnOpenYoutube, "Открыть YouTube в браузере (через системный прокси)");
@@ -320,7 +361,7 @@ internal sealed class MainForm : Form
         _lblEngineStatus = new Label
         {
             Text = "Остановлен",
-            Location = new Point(12, 160), Size = new Size(366, 20),
+            Location = new Point(12, 166), Size = new Size(366, 20),
             AutoEllipsis = true, ForeColor = Color.FromArgb(90, 96, 108),
         };
         grpEngine.Controls.Add(_lblEngineStatus);
@@ -1326,6 +1367,7 @@ internal sealed class MainForm : Form
             foreach (var kv in _packChecks) kv.Value.Checked = _settings.SelectedPacks.Contains(kv.Key);
             foreach (var kv in _podborChecks) kv.Value.Checked = _settings.PodborPacks.Contains(kv.Key);
             _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
+            _chkAutopilot.Checked = _settings.AutopilotEnabled;
             _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
             _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
 
@@ -1351,6 +1393,7 @@ internal sealed class MainForm : Form
         _settings.SelectedPacks = _packChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
         _settings.PodborPacks = _podborChecks.Where(kv => kv.Value.Checked).Select(kv => kv.Key).ToList();
         _settings.PodborDynamicGgc = _chkPodborGgc.Checked;
+        _settings.AutopilotEnabled = _chkAutopilot.Checked;
         _settings.LinkNetPort = (int)_numLinkNetPort.Value;
         _settings.LinkNetVideoRouting = _chkLinkNetVideo.Checked;
         var linkNetNode = GetSelectedLinkNetNode();
@@ -1556,6 +1599,10 @@ internal sealed class MainForm : Form
             }
 
             _running = true;
+            _autopilotFails = 0;
+            _autopilotLinkNetFails = 0;
+            if (!_autopilotBusy) _autopilotFailedCommands.Clear();
+            _autopilotNextUtc = DateTime.UtcNow.AddSeconds(25);
             _lblEngineStatus.Text = $"Работает · SOCKS 127.0.0.1:{socksPort} · HTTP 127.0.0.1:{httpPort}" +
                                     (_chkSystemProxy.Checked ? " · системный прокси вкл." : "");
             _lblEngineStatus.ForeColor = Color.FromArgb(21, 128, 61);
@@ -1786,7 +1833,9 @@ internal sealed class MainForm : Form
         row.Tag = r;
         row.Cells["colDetail"].ToolTipText = r.Detail;
         row.Cells["colHosts"].ToolTipText = r.HostsTested > 0
-            ? $"Прошло GGC-хостов: {r.HostsOk} из {r.HostsTested}" + (r.VideoOk ? " (все)" : "")
+            ? $"Прошло GGC-хостов: {r.HostsOk} из {r.HostsTested}" +
+              (r.VideoOk ? " (все)" : "") +
+              (r.HostsOk > 0 ? $"\nСтабильно (повтор + curl/другой ClientHello): {r.HostsStable} из {r.HostsOk}" : "")
             : "Видео не проверялось";
         if (_podborSortColumn != null) ApplyPodborSort();
         UpdatePodborApplyButtons();
@@ -1801,7 +1850,7 @@ internal sealed class MainForm : Form
             var items = _podborResults.Select(r => new PodborHistoryItem(
                 r.Entry.PackId, r.Entry.PackTitle, r.Entry.Index, r.Entry.Command,
                 r.ApiOk, r.YoutubeOk, r.VideoOk, r.HostsOk, r.HostsTested,
-                r.VideoKbps, r.VideoBytes, r.Score, r.Detail)).ToList();
+                r.VideoKbps, r.VideoBytes, r.Score, r.Detail, r.HostsStable)).ToList();
             var tmp = PodborHistoryPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(items, PodborHistoryJson), new UTF8Encoding(false));
             File.Move(tmp, PodborHistoryPath, overwrite: true);
@@ -1822,25 +1871,28 @@ internal sealed class MainForm : Form
     {
         try
         {
-            if (!File.Exists(PodborHistoryPath)) return;
+            string loadPath = PodborHistoryPath;
+            if (!File.Exists(loadPath) && File.Exists(AppPaths.PodborHistoryBasePath))
+                loadPath = AppPaths.PodborHistoryBasePath; // миграция старой общей истории
+            if (!File.Exists(loadPath)) return;
             var items = JsonSerializer.Deserialize<List<PodborHistoryItem>>(
-                File.ReadAllText(PodborHistoryPath, Encoding.UTF8), PodborHistoryJson);
+                File.ReadAllText(loadPath, Encoding.UTF8), PodborHistoryJson);
             if (items == null || items.Count == 0) return;
             foreach (var it in items)
             {
                 if (string.IsNullOrWhiteSpace(it.Command)) continue;
                 var entry = new StrategyEntry(it.PackId ?? "", it.PackTitle ?? "", it.Index, it.Command);
                 long score = PodborService.ComputeScore(it.ApiOk, it.YoutubeOk, it.HostsOk, it.HostsTested,
-                    it.VideoKbps);
+                    it.VideoKbps, it.HostsStable);
                 var result = new PodborResult(entry, it.ApiOk, it.YoutubeOk, it.VideoOk, it.HostsOk, it.HostsTested,
-                    it.VideoKbps, it.VideoBytes, score, it.Detail ?? "");
+                    it.HostsStable, it.VideoKbps, it.VideoBytes, score, it.Detail ?? "");
                 AddPodborResult(result, persist: false);
             }
             if (_podborResults.Count > 0)
             {
-                // Пересохраняем историю с пересчитанными оценками (старые 1/1 больше не перебивают 4/6).
+                // Пересохраняем историю (уже для текущей сети) с пересчитанными оценками.
                 SavePodborHistory();
-                _lblPodborStatus.Text = $"Загружена история подбора: {_podborResults.Count} стратегий";
+                _lblPodborStatus.Text = $"История подбора ({_networkLabel}): {_podborResults.Count} стратегий";
                 UpdatePodborApplyButtons();
             }
         }
@@ -1959,6 +2011,194 @@ internal sealed class MainForm : Form
                       "Видео на недоступных узлах не откроются — нужен VPN/прокси (смена IP-выхода) или другой ролик.");
     }
 
+    // ============================ АВТОПИЛОТ / КАТАЛОГ ============================
+
+    private async Task RefreshCatalogOnStartupAsync()
+    {
+        try
+        {
+            var res = await StrategyCatalog.RefreshIfStaleAsync(
+                m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None);
+            if (res.Updated && !IsDisposed && _packChecks.TryGetValue(StrategyPacks.Catalog, out var cb) && cb.Checked)
+            {
+                try { RefreshStrategyList(_selectedEntry?.Command ?? _txtCommand.Text); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Каталог стратегий: " + ex.Message);
+        }
+    }
+
+    private async Task AutopilotTickAsync()
+    {
+        if (!_running || !_settings.AutopilotEnabled || _autopilotBusy) return;
+        if (DateTime.UtcNow < _autopilotNextUtc) return;
+        if (_operationCts == null || _operationCts.IsCancellationRequested) return;
+        var ct = _operationCts.Token;
+        _autopilotBusy = true;
+        try
+        {
+            int socksPort = (int)_numSocksPort.Value;
+            CanaryProbeResult dpi;
+            try
+            {
+                dpi = await Task.Run(() => PodborService.CanaryProbeAsync(socksPort, ct), ct);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                dpi = new CanaryProbeResult(false, false, false, 0, ex.Message);
+            }
+            if (!_running) return;
+
+            if (dpi.Ok)
+            {
+                _autopilotFails = 0;
+                _autopilotFailedCommands.Clear();
+                if (DateTime.UtcNow - _autopilotLastOkLogUtc > TimeSpan.FromMinutes(9))
+                {
+                    _autopilotLastOkLogUtc = DateTime.UtcNow;
+                    AppendLog($"Автопилот: стратегия работает ({dpi.Detail}).");
+                }
+            }
+            else
+            {
+                _autopilotFails++;
+                AppendLog($"Автопилот: сбой проверки DPI ({_autopilotFails}/2): {dpi.Detail}");
+            }
+
+            bool linkNetActive = _settings.LinkNetVideoRouting && _linkNet.IsRunning;
+            if (linkNetActive)
+            {
+                LinkNetProbeResult ln;
+                try
+                {
+                    int lnPort = _linkNet.Port;
+                    ln = await Task.Run(() => LinkNetProbe.TestOnPortAsync(lnPort, ct), ct);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    ln = new LinkNetProbeResult(false, false, false, 0, "", "", ex.Message);
+                }
+                if (!_running) return;
+                if (ln.Ok)
+                {
+                    _autopilotLinkNetFails = 0;
+                }
+                else
+                {
+                    _autopilotLinkNetFails++;
+                    AppendLog($"Автопилот: Link NET не прошёл проверку ({_autopilotLinkNetFails}/2): {ln.Detail}");
+                    if (_autopilotLinkNetFails >= 2 && _linkNet.IsRunning)
+                    {
+                        _autopilotLinkNetFails = 0;
+                        await RestartLinkNetByAutopilotAsync();
+                        if (!_running) return;
+                    }
+                }
+            }
+            else
+            {
+                _autopilotLinkNetFails = 0;
+            }
+
+            bool switched = false;
+            if (_autopilotFails >= 2 && _running)
+            {
+                switched = await AutopilotSwitchStrategyAsync();
+                if (switched) _autopilotFails = 0;
+                else _autopilotNextUtc = DateTime.UtcNow.AddSeconds(120);
+            }
+            if (!switched)
+                _autopilotNextUtc = DateTime.UtcNow.AddSeconds(_autopilotFails > 0 ? 35 : 180);
+        }
+        finally
+        {
+            _autopilotBusy = false;
+        }
+    }
+
+    private async Task<bool> AutopilotSwitchStrategyAsync()
+    {
+        if (_podborResults.Count == 0)
+        {
+            AppendLog("Автопилот: история «Подбора» пуста — нечего переключать. Запустите «Подбор стратегий».");
+            return false;
+        }
+        string current = (_selectedEntry?.Command ?? _txtCommand.Text).Trim();
+        var candidates = _podborResults
+            .Where(r => r.HostsOk > 0 &&
+                        !_autopilotFailedCommands.Contains(r.Entry.Command) &&
+                        !r.Entry.Command.Trim().Equals(current, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.Score)
+            .ThenByDescending(r => r.VideoKbps)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            AppendLog("Автопилот: подходящих альтернатив в истории «Подбора» нет. Запустите «Подбор» заново.");
+            return false;
+        }
+        var next = candidates[0];
+        if (current.Length > 0) _autopilotFailedCommands.Add(current);
+        string cmd = next.Entry.Command.Length > 90 ? next.Entry.Command[..90] + "…" : next.Entry.Command;
+        AppendLog($"Автопилот: переключаю стратегию на {next.Entry.PackTitle} #{next.Entry.Index + 1} " +
+                  $"(хосты {next.HostsOk}/{next.HostsTested}, оценка {next.Score}): {cmd}");
+        try
+        {
+            await StopDpiAsync(userInitiated: false);
+            ApplyStrategyToUi(next.Entry);
+            await StartDpiAsync();
+            _autopilotNextUtc = DateTime.UtcNow.AddSeconds(35);
+            return _running;
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Автопилот: ошибка переключения: " + ex.Message);
+            return false;
+        }
+    }
+
+    private void ApplyStrategyToUi(StrategyEntry entry)
+    {
+        _loadingUi = true;
+        try
+        {
+            if (_packChecks.TryGetValue(entry.PackId, out var cb) && !cb.Checked) cb.Checked = true;
+        }
+        finally { _loadingUi = false; }
+        RefreshStrategyList(entry.Command);
+        _txtCommand.Text = entry.Command;
+        _settings.SelectedCommand = entry.Command;
+        CollectSettingsFromUi();
+        _settings.Save();
+    }
+
+    private async Task RestartLinkNetByAutopilotAsync()
+    {
+        try
+        {
+            AppendLog("Автопилот: переподбираю узел Link NET…");
+            _linkNet.Stop();
+            _linkNetProbeSummary = "";
+            var node = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 3);
+            if (node == null)
+            {
+                AppendLog("Автопилот: рабочий узел Link NET не найден.");
+                return;
+            }
+            int port = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+            bool ok = await StartLinkNetCoreAsync(node, port, showError: false, fromDpiStart: true);
+            if (ok) AppendLog($"Автопилот: Link NET перезапущен на узле {node.Name}.");
+            else AppendLog("Автопилот: не удалось перезапустить Link NET.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Автопилот: ошибка переподбора узла Link NET: " + ex.Message);
+        }
+    }
+
     // ============================ LOGS / HELPERS ============================
 
     private void AppendLog(string message)
@@ -2068,5 +2308,6 @@ internal sealed class MainForm : Form
         }
         catch { }
         _dpiLogTimer?.Stop();
+        _autopilotTimer?.Stop();
     }
 }

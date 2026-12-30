@@ -38,6 +38,9 @@ internal static class AppPaths
     public static string LinkNetDir { get; } = Path.Combine(DataDir, "linknet");
     public static string LinkNetNodesPath { get; } = Path.Combine(DataDir, "linknet-nodes.json");
     public static string LinkNetTestsPath { get; } = Path.Combine(DataDir, "linknet-tests.json");
+    public static string PodborHistoryBasePath { get; } = Path.Combine(DataDir, "podbor-history.json");
+    public static string CatalogDir { get; } = Path.Combine(DataDir, "catalog");
+    public static string CatalogListPath { get; } = Path.Combine(CatalogDir, "catalog_strategies.list");
 
     public static string LinkNetCorePath
     {
@@ -81,6 +84,7 @@ internal sealed class AppSettings
     public int LinkNetPort { get; set; } = 10808;
     public string LinkNetNodeName { get; set; } = "";
     public bool LinkNetVideoRouting { get; set; } = true;
+    public bool AutopilotEnabled { get; set; } = true;
     public bool CrashRestorePending { get; set; }
     public bool SavedProxyEnabled { get; set; }
     public string SavedProxyServer { get; set; } = "";

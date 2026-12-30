@@ -1,0 +1,12 @@
+{
+    "version":  1,
+    "title":  "Strategy catalog",
+    "updated":  "2026-12-30",
+    "strategies":  [
+                       "-b 65536 -Ku -V53 -An -Kt,h -o1 -s1+s -d1 -s3+s -s6+s -s9+s -s12+s -a1",
+                       "-b 65536 -Ku -V53 -An -Kt,h -q1+s -s3+s -s6+s -s9+s -s12+s -s15+s -a1",
+                       "-b 65536 -Ku -V53 -An -Kt,h -r1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -a1",
+                       "-b 65536 -Ku -V53 -An -Kt,h -o1 -s1+h -s3+h -s6+h -s12+h -s20+h -a1",
+                       "-b 65536 -Ku -V53 -An -Kt,h -s1+s -s3+s -s6+s -s9+s -s12+s -s15+s -s20+s -s30+s -a1 -r5+s -s25+s -a1"
+                   ]
+}

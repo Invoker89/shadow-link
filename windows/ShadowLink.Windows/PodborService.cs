@@ -15,10 +15,13 @@ internal sealed record PodborResult(
     bool VideoOk,
     int HostsOk,
     int HostsTested,
+    int HostsStable,
     long VideoKbps,
     long VideoBytes,
     long Score,
     string Detail);
+
+internal sealed record CanaryProbeResult(bool Ok, bool ApiOk, bool VideoOk, long Kbps, string Detail);
 
 internal static class PodborService
 {
@@ -111,6 +114,13 @@ internal static class PodborService
         var (resolved, totalHosts) = await DohResolver.BuildHostMapAsync(hosts, hostMapPath, null, null, true, ct)
             .ConfigureAwait(false);
         log?.Invoke($"Подбор: host-map готов ({resolved}/{totalHosts} хостов). Стратегий: {strategies.Count}.");
+        try
+        {
+            string baseline = await BaselineProbeAsync(ct).ConfigureAwait(false);
+            log?.Invoke("Подбор: baseline без DPI: " + baseline);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { }
         var extraHosts = new HashSet<string>(hosts, StringComparer.OrdinalIgnoreCase)
         {
             "googlevideo.com", "redirector.googlevideo.com",
@@ -135,7 +145,7 @@ internal static class PodborService
             catch (Exception ex)
             {
                 log?.Invoke($"Ошибка стратегии {entry.PackTitle} #{entry.Index + 1}: {ex.Message}");
-                result = new PodborResult(entry, false, false, false, 0, 0, 0, 0, 0, ex.Message);
+                result = new PodborResult(entry, false, false, false, 0, 0, 0, 0, 0, 0, ex.Message);
             }
             done++;
             progress?.Report((done, strategies.Count));
@@ -218,6 +228,7 @@ internal static class PodborService
             long videoBytes = 0;
             int hostsOk = 0;
             int hostsTested = 0;
+            int hostsStable = 0;
             long worstKbps = long.MaxValue;
             const int videoBudgetMs = 28000;
             string apiDetail = "";
@@ -274,7 +285,10 @@ internal static class PodborService
                     {
                         hostsOk++;
                         passedHosts.Add(ShortHost(vidHost));
-                        worstKbps = Math.Min(worstKbps, v.kbps);
+                        var stability = await ProbeStabilityAsync(port, client, cand.Url, cand.UserAgent, v.kbps, ct)
+                            .ConfigureAwait(false);
+                        if (stability.ok) hostsStable++;
+                        worstKbps = Math.Min(worstKbps, Math.Min(v.kbps, stability.kbps > 0 ? stability.kbps : v.kbps));
                         videoKbps = worstKbps;
                         continue;
                     }
@@ -293,7 +307,11 @@ internal static class PodborService
                         {
                             hostsOk++;
                             passedHosts.Add(ShortHost(vidHost));
-                            worstKbps = Math.Min(worstKbps, v2.kbps);
+                            string okUrl = cand.Url + "&range=0-524287";
+                            var stability = await ProbeStabilityAsync(port, client, okUrl, cand.UserAgent, v2.kbps, ct)
+                                .ConfigureAwait(false);
+                            if (stability.ok) hostsStable++;
+                            worstKbps = Math.Min(worstKbps, Math.Min(v2.kbps, stability.kbps > 0 ? stability.kbps : v2.kbps));
                             videoKbps = worstKbps;
                             continue;
                         }
@@ -315,6 +333,7 @@ internal static class PodborService
                 if (hostsOk > 0 && hostsOk <= 4)
                     videoDetail += $" [работают: {string.Join(", ", passedHosts)}]";
                 if (hostsOk > 0) videoDetail += $" {videoBytes / 1024}KB {videoKbps}КБ/с";
+                if (hostsOk > 0) videoDetail += $" [стабильно {hostsStable}/{hostsOk}]";
                 if (failedHosts.Count > 0)
                     videoDetail += $" (не прошли: {string.Join(", ", failedHosts.Take(4))}{(failedHosts.Count > 4 ? " …" : "")})";
                 if (idsTried > 1) videoDetail += $" [{idsTried} видео]";
@@ -332,12 +351,35 @@ internal static class PodborService
             if (ytDetail.Length > 0) detail.Add(ytDetail);
             detail.AddRange(ggcDetails);
 
+            // Blockcheck-подобная классификация причины, чтобы «Подбор» объяснял, что именно не прошло.
+            string diagnosis = "";
+            if (hostsTested == 0)
+                diagnosis = apiOk ? "API не вернул ссылки на видео" : "API YouTube недоступен (таймаут/сеть)";
+            else if (hostsOk == 0)
+            {
+                if (failedHosts.Any(x => x.Contains("таймаут", StringComparison.OrdinalIgnoreCase)))
+                    diagnosis = "все GGC-хосты не ответили (TLS/HTTP таймаут — блокировка или троттлинг)";
+                else if (failedHosts.Any(x => x.Contains("HTTP 403", StringComparison.OrdinalIgnoreCase)))
+                    diagnosis = "GGC отвечает HTTP 403 (подпись/IP или desync)";
+                else if (failedHosts.Any(x => x.Contains("HTTP 400", StringComparison.OrdinalIgnoreCase)))
+                    diagnosis = "GGC отвечает HTTP 400 (несовместимый запрос/узел)";
+                else
+                    diagnosis = "видео недоступно на всех проверенных GGC-хостах";
+            }
+            else if (hostsOk < hostsTested)
+                diagnosis = $"часть GGC-хостов недоступна ({hostsTested - hostsOk} из {hostsTested}) — блокировка узлов провайдером";
+            else if (hostsOk > 0 && hostsStable < hostsOk)
+                diagnosis = $"часть хостов нестабильна ({hostsOk - hostsStable} из {hostsOk})";
+            if (!apiOk && !diagnosis.Contains("API", StringComparison.OrdinalIgnoreCase))
+                diagnosis = diagnosis.Length > 0 ? diagnosis + "; API YouTube недоступен" : "API YouTube недоступен";
+            if (diagnosis.Length > 0) detail.Add("Причина: " + diagnosis);
+
             // Полный проход по всем хостам всегда выше частичного; частичный — пропорционально
             // доле рабочих хостов и скорости самого медленного рабочего узла. Малое число
             // проверенных хостов (например 1/1 после сбоя API) не даёт полный бонус.
-            long score = ComputeScore(apiOk, youtubeOk, hostsOk, hostsTested, worstKbps);
-            return new PodborResult(entry, apiOk, youtubeOk, videoOk, hostsOk, hostsTested, videoKbps, videoBytes, score,
-                string.Join("; ", detail));
+            long score = ComputeScore(apiOk, youtubeOk, hostsOk, hostsTested, worstKbps, hostsStable);
+            return new PodborResult(entry, apiOk, youtubeOk, videoOk, hostsOk, hostsTested, hostsStable,
+                videoKbps, videoBytes, score, string.Join("; ", detail));
         }
         finally
         {
@@ -574,7 +616,8 @@ internal static class PodborService
     /// Оценка стратегии для «Подбора». Полный бонус за видео — только при проверке не менее
     /// 4 уникальных GGC-хостов; иначе 1/1 после сбоя API получал 1e9 и перебивал 4/6.
     /// </summary>
-    public static long ComputeScore(bool apiOk, bool youtubeOk, int hostsOk, int hostsTested, long worstKbps)
+    public static long ComputeScore(bool apiOk, bool youtubeOk, int hostsOk, int hostsTested, long worstKbps,
+        int hostsStable = 0)
     {
         long score = 0;
         if (hostsTested > 0 && hostsOk > 0)
@@ -590,12 +633,122 @@ internal static class PodborService
                 score += (long)(800_000_000.0 * ratio * coverage);
             }
             score += Math.Min(Math.Max(0, worstKbps), 9_000_000L);
+            score += Math.Min(Math.Max(0, hostsStable), hostsOk) * 1_000_000L;
         }
         if (apiOk) score += 100_000_000L;
         if (youtubeOk) score += 10_000_000L;
         int passed = (apiOk ? 1 : 0) + (youtubeOk ? 1 : 0) + (hostsOk > 0 ? 1 : 0);
         if (passed == 0) score = 0;
         return score;
+    }
+
+    private static async Task<(bool ok, long kbps)> ProbeStabilityAsync(int socksPort, HttpClient client, string url,
+        string userAgent, long firstKbps, CancellationToken ct)
+    {
+        // Повторная загрузка тем же стеком + проверка curl/Schannel (другой ClientHello).
+        var repeat = await ProbeStreamAsync(client, url, userAgent, 256 * 1024, 3000, 64 * 1024, 20, 9000, ct)
+            .ConfigureAwait(false);
+        if (!repeat.ok) return (false, 0);
+        bool? curlOk = await CurlProbeAsync(socksPort, url, userAgent, ct).ConfigureAwait(false);
+        if (curlOk == false) return (false, 0);
+        return (true, Math.Min(firstKbps, repeat.kbps));
+    }
+
+    private static async Task<bool?> CurlProbeAsync(int socksPort, string url, string userAgent, CancellationToken ct)
+    {
+        try
+        {
+            string curl = Path.Combine(Environment.SystemDirectory, "curl.exe");
+            if (!File.Exists(curl)) return null;
+            var psi = new ProcessStartInfo
+            {
+                FileName = curl, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("--silent");
+            psi.ArgumentList.Add("--show-error");
+            psi.ArgumentList.Add("--max-time"); psi.ArgumentList.Add("6");
+            psi.ArgumentList.Add("--socks5-hostname"); psi.ArgumentList.Add("127.0.0.1:" + socksPort);
+            psi.ArgumentList.Add("--range"); psi.ArgumentList.Add("0-262143");
+            psi.ArgumentList.Add("-H"); psi.ArgumentList.Add("User-Agent: " + userAgent);
+            psi.ArgumentList.Add("-o"); psi.ArgumentList.Add("NUL");
+            psi.ArgumentList.Add("-w"); psi.ArgumentList.Add("%{http_code}|%{size_download}");
+            psi.ArgumentList.Add(url);
+            using var proc = Process.Start(psi);
+            if (proc == null) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(7500);
+            var outTask = proc.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                return false;
+            }
+            string stdout = await outTask.ConfigureAwait(false);
+            _ = await errTask.ConfigureAwait(false);
+            if (proc.ExitCode != 0) return false;
+            var parts = stdout.Trim().Split('|');
+            if (parts.Length >= 2 && int.TryParse(parts[0], out int code) && long.TryParse(parts[1], out long size))
+                return code is >= 200 and <= 299 && size >= 64 * 1024;
+            return false;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { return null; }
+    }
+
+    private static readonly HttpClient DirectProbeClient = CreateDirectClient();
+
+    private static HttpClient CreateDirectClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            PooledConnectionLifetime = TimeSpan.FromMilliseconds(100),
+            PooledConnectionIdleTimeout = TimeSpan.FromMilliseconds(100),
+        };
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    private static async Task<string> BaselineProbeAsync(CancellationToken ct)
+    {
+        var page = await ProbePageAsync(DirectProbeClient, YoutubeUrl, 4500, 1024 * 1024, ct).ConfigureAwait(false);
+        string yt = page.ok ? $"YT {page.bytes / 1024}KB/{page.ms}ms" : $"YT fail ({page.error})";
+        var player = await ProbePlayerAsync(DirectProbeClient, "jNQXAC9IVRw", ct).ConfigureAwait(false);
+        string api = player.apiOk
+            ? $"API OK ({player.Detail})"
+            : $"API fail ({player.Detail})";
+        return yt + "; " + api;
+    }
+
+    /// <summary>Быстрая canary-проверка текущей стратегии через локальный SOCKS-порт ciadpi.</summary>
+    public static async Task<CanaryProbeResult> CanaryProbeAsync(int socksPort, CancellationToken ct)
+    {
+        using var client = CreateProxyClient(socksPort);
+        try
+        {
+            var player = await ProbePlayerAsync(client, "jNQXAC9IVRw", ct).ConfigureAwait(false);
+            if (!player.apiOk)
+                return new CanaryProbeResult(false, false, false, 0, "API недоступен: " + player.Detail);
+            if (player.Candidates.Count == 0)
+                return new CanaryProbeResult(false, true, false, 0, "API не вернул ссылки на видео");
+            var cand = player.Candidates[0];
+            var v = await ProbeStreamAsync(client, cand.Url, cand.UserAgent, 256 * 1024, 5000,
+                128 * 1024, 20, 10000, ct).ConfigureAwait(false);
+            return v.ok
+                ? new CanaryProbeResult(true, true, true, v.kbps, $"видео {v.bytes / 1024}КБ, {v.kbps} КБ/с")
+                : new CanaryProbeResult(false, true, false, v.kbps, "видео: " + v.error);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            return new CanaryProbeResult(false, false, false, 0, ex.GetType().Name + ": " + ex.Message);
+        }
     }
 
     private static string ShortHost(string host)

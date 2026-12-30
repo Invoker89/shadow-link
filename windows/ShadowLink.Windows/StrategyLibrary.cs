@@ -16,8 +16,9 @@ internal static class StrategyPacks
     public const string Base = "base";
     public const string Reserve = "reserve";
     public const string Dreddtv = "dreddtv";
+    public const string Catalog = "catalog";
 
-    public static readonly string[] All = { Zapret2, Base, Reserve, Dreddtv };
+    public static readonly string[] All = { Zapret2, Base, Reserve, Dreddtv, Catalog };
 
     public static readonly Dictionary<string, string> Titles = new()
     {
@@ -25,6 +26,7 @@ internal static class StrategyPacks
         [Base] = "Основной",
         [Reserve] = "Резерв",
         [Dreddtv] = "DreddTV",
+        [Catalog] = "Каталог",
     };
 
     public static readonly Dictionary<string, string[]> Assets = new()
@@ -33,6 +35,7 @@ internal static class StrategyPacks
         [Base] = new[] { "proxytest_strategies.list" },
         [Reserve] = new[] { "proxytest_strategies_extra.list", "proxytest_strategies_legacy.list" },
         [Dreddtv] = new[] { "dreddtv_strategies.list" },
+        [Catalog] = new[] { "catalog_strategies.list" },
     };
 
     public static readonly SiteListInfo[] SiteLists =
@@ -108,7 +111,9 @@ internal static class StrategyLibrary
         int index = 0;
         foreach (var file in files)
         {
-            var path = Path.Combine(AppPaths.AssetsDir, file);
+            var path = packId == StrategyPacks.Catalog && File.Exists(AppPaths.CatalogListPath)
+                ? AppPaths.CatalogListPath
+                : Path.Combine(AppPaths.AssetsDir, file);
             if (!File.Exists(path)) continue;
             foreach (var rawLine in File.ReadLines(path))
             {

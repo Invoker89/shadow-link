@@ -463,6 +463,12 @@ internal static class LinkNetProbe
             return new LinkNetProbeResult(false, false, false, 0, "", "", ex.Message);
         }
 
+        return await TestOnPortAsync(port, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Проверка уже запущенного локального SOCKS-порта Link NET (canary-автопилот).</summary>
+    public static async Task<LinkNetProbeResult> TestOnPortAsync(int port, CancellationToken ct)
+    {
         using var client = PodborService.CreateProxyClient(port);
         string exitIp = "";
         try
