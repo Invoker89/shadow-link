@@ -931,41 +931,47 @@ internal static class LinkNetAutoTester
         Action<LinkNetNode, LinkNetNodeTestInfo?>? progress,
         Action<string>? log,
         CancellationToken ct,
-        int maxBatches = int.MaxValue)
+        int maxBatches = int.MaxValue,
+        bool ignoreFreshCache = false,
+        bool stopAfterFirstOkBatch = false)
     {
         if (nodes.Count == 0) return null;
         var preferred = nodes.FirstOrDefault(n =>
             !string.IsNullOrEmpty(preferredName) &&
             n.Name.Equals(preferredName, StringComparison.OrdinalIgnoreCase));
 
-        // Свежий успешный результат из кэша-сначала выбранный узел, затем остальные.
-        if (preferred != null)
+        // Свежий успешный результат из кэша — только для быстрого автозапуска;
+        // ручной «Автоподбор узла» (ignoreFreshCache) всегда перепроверяет все узлы.
+        if (!ignoreFreshCache)
         {
-            var pInfo = LinkNetTestStore.Get(preferred.Name);
-            if (pInfo != null && pInfo.Ok && LinkNetTestStore.IsFresh(pInfo))
+            if (preferred != null)
             {
-                progress?.Invoke(preferred, pInfo);
-                return preferred;
+                var pInfo = LinkNetTestStore.Get(preferred.Name);
+                if (pInfo != null && pInfo.Ok && LinkNetTestStore.IsFresh(pInfo))
+                {
+                    progress?.Invoke(preferred, pInfo);
+                    return preferred;
+                }
             }
-        }
-        LinkNetNode? bestFresh = null;
-        LinkNetNodeTestInfo? bestFreshInfo = null;
-        foreach (var n in nodes)
-        {
-            ct.ThrowIfCancellationRequested();
-            var info = LinkNetTestStore.Get(n.Name);
-            if (info == null || !info.Ok || !LinkNetTestStore.IsFresh(info)) continue;
-            if (bestFreshInfo == null || info.Kbps > bestFreshInfo.Kbps)
+            LinkNetNode? bestFresh = null;
+            LinkNetNodeTestInfo? bestFreshInfo = null;
+            foreach (var n in nodes)
             {
-                bestFresh = n;
-                bestFreshInfo = info;
+                ct.ThrowIfCancellationRequested();
+                var info = LinkNetTestStore.Get(n.Name);
+                if (info == null || !info.Ok || !LinkNetTestStore.IsFresh(info)) continue;
+                if (bestFreshInfo == null || info.Kbps > bestFreshInfo.Kbps)
+                {
+                    bestFresh = n;
+                    bestFreshInfo = info;
+                }
             }
-        }
-        if (bestFresh != null && bestFreshInfo != null)
-        {
-            log?.Invoke($"Использую свежий результат проверки: {bestFresh.Name} ({bestFreshInfo.Kbps} КБ/с).");
-            progress?.Invoke(bestFresh, bestFreshInfo);
-            return bestFresh;
+            if (bestFresh != null && bestFreshInfo != null)
+            {
+                log?.Invoke($"Использую свежий результат проверки: {bestFresh.Name} ({bestFreshInfo.Kbps} КБ/с).");
+                progress?.Invoke(bestFresh, bestFreshInfo);
+                return bestFresh;
+            }
         }
 
         static int TypeRank(string type) => type switch
@@ -988,6 +994,10 @@ internal static class LinkNetAutoTester
             queue.Add(n);
 
         int checkedCount = 0, okCount = 0, batches = 0;
+        LinkNetNode? bestNode = null;
+        LinkNetNodeTestInfo? bestInfo = null;
+        // Проходим все узлы (в пределах maxBatches), а не останавливаемся на первой удачной пачке:
+        // в конце выбираем самый быстрый рабочий узел из всех проверенных.
         for (int i = 0; i < queue.Count; i += BatchSize)
         {
             ct.ThrowIfCancellationRequested();
@@ -1018,12 +1028,25 @@ internal static class LinkNetAutoTester
             }).ToList();
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
             checkedCount += results.Length;
-            var okResults = results.Where(r => r.info.Ok).ToList();
-            okCount += okResults.Count;
-            log?.Invoke($"Проверено {checkedCount}/{queue.Count}, рабочих: {okCount}.");
-            if (okResults.Count > 0)
-                return okResults.OrderByDescending(r => r.info.Kbps).First().node;
+            foreach (var r in results)
+            {
+                if (!r.info.Ok) continue;
+                okCount++;
+                if (bestInfo == null || r.info.Kbps > bestInfo.Kbps)
+                {
+                    bestNode = r.node;
+                    bestInfo = r.info;
+                }
+            }
+            log?.Invoke($"Проверено {checkedCount}/{queue.Count}, рабочих: {okCount}." +
+                        (bestNode != null && bestInfo != null
+                            ? $" Лучший: {bestNode.Name} ({bestInfo.Kbps} КБ/с)."
+                            : ""));
+            if (stopAfterFirstOkBatch && okCount > 0) break;
         }
-        return null;
+        if (bestNode != null && bestInfo != null)
+            log?.Invoke($"Автоподбор завершён: проверено {checkedCount}/{queue.Count}, " +
+                        $"выбран {bestNode.Name} ({bestInfo.Kbps} КБ/с).");
+        return bestNode;
     }
 }

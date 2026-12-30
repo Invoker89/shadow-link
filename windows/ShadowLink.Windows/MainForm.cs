@@ -91,6 +91,9 @@ internal sealed class MainForm : Form
     private List<LinkNetNode> _feedNodes = new();
     private List<LinkNetNode> _linkNetNodes = new();
     private DataGridView _gridLinkNet = null!;
+    private Panel _pnlLinkNetFilters = null!;
+    private TextBox[] _linkNetFilterBoxes = Array.Empty<TextBox>();
+    private string _linkNetFilterSummary = "";
     private NumericUpDown _numLinkNetPort = null!;
     private ComboBox _cmbLinkNetMode = null!;
     private CheckBox _chkLinkNetVideo = null!;
@@ -833,7 +836,7 @@ internal sealed class MainForm : Form
         _btnLinkNetAutoPick.Click += async (_, _) =>
         {
             if (_linkNetPickCts != null) { try { _linkNetPickCts.Cancel(); } catch { } return; }
-            await RunAutoPickLinkNetNodeAsync(forStart: false);
+            await RunAutoPickLinkNetNodeAsync(forStart: false, ignoreFreshCache: true);
         };
         _btnLinkNetStart = new Button
         {
@@ -889,9 +892,11 @@ internal sealed class MainForm : Form
         _gridLinkNet = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-            AllowUserToResizeRows = false, RowHeadersVisible = false,
+            AllowUserToResizeRows = false, AllowUserToResizeColumns = true, AllowUserToOrderColumns = true,
+            RowHeadersVisible = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
             BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle, AutoGenerateColumns = false,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, Margin = new Padding(0),
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = 42,
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
             RowTemplate = { Height = 24 }, Font = new Font("Segoe UI", 9f),
@@ -900,28 +905,84 @@ internal sealed class MainForm : Form
         _gridLinkNet.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
         _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
         {
-            Name = "colLnName", HeaderText = "Узел", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-            FillWeight = 100, MinimumWidth = 240,
+            Name = "colLnName", HeaderText = "Узел", Width = 320, MinimumWidth = 120,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
         });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnType", HeaderText = "Тип", Width = 76 });
         _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
         {
-            Name = "colLnServer", HeaderText = "Сервер", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-            FillWeight = 70, MinimumWidth = 170,
+            Name = "colLnType", HeaderText = "Тип", Width = 80, MinimumWidth = 50,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
         });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnPort", HeaderText = "Порт", Width = 56 });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnStatus", HeaderText = "Статус", Width = 150 });
-        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn { Name = "colLnSpeed", HeaderText = "КБ/с", Width = 72 });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnServer", HeaderText = "Сервер", Width = 230, MinimumWidth = 100,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnPort", HeaderText = "Порт", Width = 64, MinimumWidth = 44,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnStatus", HeaderText = "Статус", Width = 180, MinimumWidth = 80,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
+        _gridLinkNet.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colLnSpeed", HeaderText = "КБ/с", Width = 76, MinimumWidth = 48,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
         foreach (DataGridViewColumn c in _gridLinkNet.Columns)
+        {
             c.SortMode = DataGridViewColumnSortMode.NotSortable;
+            c.Resizable = DataGridViewTriState.True;
+        }
+
+        // Строка фильтров над таблицей: поля выравниваются по столбцам и следуют за их шириной/порядком.
+        _pnlLinkNetFilters = new Panel
+        {
+            Dock = DockStyle.Fill, BackColor = Color.FromArgb(235, 238, 245), Margin = new Padding(0, 0, 0, 2),
+        };
+        string[] filterHints = { "узел…", "тип…", "сервер…", "порт…", "статус…", "КБ/с…" };
+        _linkNetFilterBoxes = new TextBox[_gridLinkNet.Columns.Count];
+        for (int i = 0; i < _gridLinkNet.Columns.Count; i++)
+        {
+            var box = new TextBox
+            {
+                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.25f),
+                PlaceholderText = i < filterHints.Length ? filterHints[i] : "", AutoSize = false,
+            };
+            int colIndex = i;
+            box.TextChanged += (_, _) => ApplyLinkNetFilter();
+            _pnlLinkNetFilters.Controls.Add(box);
+            _linkNetFilterBoxes[i] = box;
+        }
+        _pnlLinkNetFilters.Resize += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.Resize += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.Layout += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.ColumnWidthChanged += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.ColumnDisplayIndexChanged += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.Scroll += (_, _) => LayoutLinkNetFilters();
+        _gridLinkNet.HandleCreated += (_, _) => BeginInvokeSafe(LayoutLinkNetFilters);
         _gridLinkNet.SelectionChanged += (_, _) => OnLinkNetSelectionChanged();
         _gridLinkNet.CellDoubleClick += async (_, e) =>
         {
             if (e.RowIndex >= 0 && !_linkNet.IsRunning && !_linkNetBusy) await StartLinkNetAsync();
         };
 
+        var gridArea = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent, Margin = new Padding(0),
+        };
+        gridArea.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        gridArea.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        gridArea.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        gridArea.Controls.Add(_pnlLinkNetFilters, 0, 0);
+        gridArea.Controls.Add(_gridLinkNet, 0, 1);
+
         root.Controls.Add(top, 0, 0);
-        root.Controls.Add(_gridLinkNet, 0, 1);
+        root.Controls.Add(gridArea, 0, 1);
         page.Controls.Add(root);
         return page;
     }
@@ -945,8 +1006,9 @@ internal sealed class MainForm : Form
     private LinkNetNode? GetSelectedLinkNetNode()
     {
         if (_gridLinkNet == null || _gridLinkNet.IsDisposed) return null;
-        if (_gridLinkNet.SelectedRows.Count > 0 && _gridLinkNet.SelectedRows[0].Tag is LinkNetNode n) return n;
-        if (_gridLinkNet.CurrentRow?.Tag is LinkNetNode cur) return cur;
+        if (_gridLinkNet.SelectedRows.Count > 0 && _gridLinkNet.SelectedRows[0].Visible &&
+            _gridLinkNet.SelectedRows[0].Tag is LinkNetNode n) return n;
+        if (_gridLinkNet.CurrentRow?.Visible == true && _gridLinkNet.CurrentRow.Tag is LinkNetNode cur) return cur;
         return null;
     }
 
@@ -988,7 +1050,123 @@ internal sealed class MainForm : Form
             _loadingUi = false;
         }
         _linkNetProbeSummary = "";
+        ApplyLinkNetFilter();
+    }
+
+    /// <summary>Фильтры над столбцами Link NET: скрывает строки, не совпавшие по всем заполненным полям.</summary>
+    private void ApplyLinkNetFilter()
+    {
+        if (_gridLinkNet == null || _gridLinkNet.IsDisposed || _linkNetFilterBoxes.Length == 0) return;
+        var filters = new string[_linkNetFilterBoxes.Length];
+        bool any = false;
+        for (int i = 0; i < filters.Length; i++)
+        {
+            filters[i] = _linkNetFilterBoxes[i].Text.Trim();
+            if (filters[i].Length > 0) any = true;
+        }
+        int visible = 0;
+        var rows = new List<DataGridViewRow>(_gridLinkNet.Rows.Count);
+        var showList = new List<bool>(_gridLinkNet.Rows.Count);
+        DataGridViewRow? firstVisible = null;
+        foreach (DataGridViewRow row in _gridLinkNet.Rows)
+        {
+            bool show = true;
+            for (int c = 0; c < filters.Length && c < row.Cells.Count; c++)
+            {
+                if (filters[c].Length == 0) continue;
+                string val = Convert.ToString(row.Cells[c].Value) ?? "";
+                if (!val.Contains(filters[c], StringComparison.OrdinalIgnoreCase))
+                {
+                    show = false;
+                    break;
+                }
+            }
+            rows.Add(row);
+            showList.Add(show);
+            if (show)
+            {
+                visible++;
+                firstVisible ??= row;
+            }
+        }
+        // Текущую (выделенную) строку нельзя скрывать, пока в ней стоит курсор ячейки.
+        var cur = _gridLinkNet.CurrentRow;
+        if (cur != null && cur.Index >= 0 && cur.Index < showList.Count && !showList[cur.Index])
+        {
+            bool prev0 = _loadingUi;
+            _loadingUi = true;
+            try { _gridLinkNet.CurrentCell = null; }
+            finally { _loadingUi = prev0; }
+        }
+        for (int i = 0; i < rows.Count; i++) rows[i].Visible = showList[i];
+        if (GetSelectedLinkNetNode() == null && firstVisible != null)
+        {
+            bool prev = _loadingUi;
+            _loadingUi = true;
+            try
+            {
+                firstVisible.Selected = true;
+                _gridLinkNet.CurrentCell = firstVisible.Cells[0];
+            }
+            finally { _loadingUi = prev; }
+        }
+        _linkNetFilterSummary = any
+            ? (visible == 0 ? "Фильтр: ничего не найдено" : $"Фильтр: показано {visible} из {_gridLinkNet.Rows.Count}")
+            : "";
         UpdateLinkNetUi();
+    }
+
+    private void ClearLinkNetFilters()
+    {
+        if (_linkNetFilterBoxes.Length == 0) return;
+        bool any = _linkNetFilterBoxes.Any(b => b.Text.Length > 0);
+        if (!any) return;
+        bool prev = _loadingUi;
+        _loadingUi = true;
+        try
+        {
+            foreach (var box in _linkNetFilterBoxes) box.Text = "";
+        }
+        finally { _loadingUi = prev; }
+        ApplyLinkNetFilter();
+    }
+
+    /// <summary>Выравнивает поля фильтров по текущим границам столбцов (ширина, порядок, прокрутка).</summary>
+    private void LayoutLinkNetFilters()
+    {
+        if (_pnlLinkNetFilters == null || _pnlLinkNetFilters.IsDisposed ||
+            _gridLinkNet == null || _gridLinkNet.IsDisposed || _linkNetFilterBoxes.Length == 0) return;
+        int width = _pnlLinkNetFilters.ClientSize.Width;
+        int height = _pnlLinkNetFilters.ClientSize.Height;
+        if (width <= 0 || height <= 0) return;
+        int contentRight = width;
+        try
+        {
+            if (_gridLinkNet.Controls.OfType<VScrollBar>().Any(sb => sb.Visible))
+                contentRight = Math.Min(width, _gridLinkNet.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+        }
+        catch { }
+        for (int i = 0; i < _linkNetFilterBoxes.Length && i < _gridLinkNet.Columns.Count; i++)
+        {
+            var box = _linkNetFilterBoxes[i];
+            var col = _gridLinkNet.Columns[i];
+            if (!col.Visible) { box.Visible = false; continue; }
+            var rect = _gridLinkNet.GetColumnDisplayRectangle(col.Index, true);
+            if (rect.Width <= 16 || rect.Right <= 0 || rect.Left >= contentRight)
+            {
+                box.Visible = false;
+                continue;
+            }
+            int x = rect.X + 1;
+            int w = Math.Min(rect.Width - 2, contentRight - x);
+            if (w < 12)
+            {
+                box.Visible = false;
+                continue;
+            }
+            box.Visible = true;
+            box.Bounds = new Rectangle(x, 3, w, Math.Max(18, height - 6));
+        }
     }
 
     private void OnLinkNetSelectionChanged()
@@ -1138,6 +1316,8 @@ internal sealed class MainForm : Form
         }
         else if (_linkNetProbeSummary.Length > 0)
             _lblLinkNetStatus!.Text = _linkNetProbeSummary;
+        else if (_linkNetFilterSummary.Length > 0)
+            _lblLinkNetStatus!.Text = _linkNetFilterSummary;
         else if (node != null)
             _lblLinkNetStatus!.Text = $"Выбран: {node.Name}";
         else
@@ -1325,7 +1505,7 @@ internal sealed class MainForm : Form
         {
             _lblEngineStatus.Text = "Автоподбор узла Link NET…";
             AppendLog("Link NET: автозапуск — проверяю/подбираю рабочий узел…");
-            selected = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 3);
+            selected = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 6, stopAfterFirstOkBatch: true);
             if (selected == null)
             {
                 AppendLog("Link NET: рабочий узел не найден — YouTube пойдёт через DPI " +
@@ -1338,7 +1518,8 @@ internal sealed class MainForm : Form
             AppendLog("Link NET не запущен — YouTube пойдёт через DPI.");
     }
 
-    private async Task<LinkNetNode?> RunAutoPickLinkNetNodeAsync(bool forStart, int maxBatches = int.MaxValue)
+    private async Task<LinkNetNode?> RunAutoPickLinkNetNodeAsync(bool forStart, int maxBatches = int.MaxValue,
+        bool ignoreFreshCache = false, bool stopAfterFirstOkBatch = false)
     {
         if (_linkNetBusy || _linkNetPickCts != null) return null;
         if (_linkNetNodes.Count == 0)
@@ -1353,7 +1534,9 @@ internal sealed class MainForm : Form
         _linkNetProbeSummary = "";
         _lblLinkNetStatus!.Text = "Автоподбор узла…";
         UpdateLinkNetUi();
-        AppendLog("Link NET: автоподбор рабочего узла (проверка пачками по 4)…");
+        AppendLog(ignoreFreshCache
+            ? "Link NET: автоподбор — проверяю ВСЕ узлы (пачками по 4) и выберу самый быстрый рабочий…"
+            : "Link NET: автоподбор рабочего узла (проверка пачками по 4)…");
         try
         {
             var picked = await LinkNetAutoTester.PickWorkingAsync(
@@ -1375,11 +1558,18 @@ internal sealed class MainForm : Form
                                   ? $"OK, {info.Kbps} КБ/с, выход {info.ExitIp}"
                                   : $"не подходит ({info.Detail})"));
                     if (info.Ok)
-                        _lblLinkNetStatus!.Text = $"Автоподбор: найден {node.Name} · {info.Kbps} КБ/с";
+                        _lblLinkNetStatus!.Text = $"Автоподбор: {node.Name} OK · {info.Kbps} КБ/с (продолжаю…)";
                 }),
-                m => BeginInvokeSafe(() => AppendLog("Link NET: " + m)),
+                m => BeginInvokeSafe(() =>
+                {
+                    AppendLog("Link NET: " + m);
+                    if (!IsDisposed && m.StartsWith("Проверено", StringComparison.Ordinal))
+                        _lblLinkNetStatus!.Text = "Автоподбор: " + m;
+                }),
                 cts.Token,
-                maxBatches);
+                maxBatches,
+                ignoreFreshCache,
+                stopAfterFirstOkBatch);
             if (picked == null)
             {
                 AppendLog("Link NET: рабочий узел не найден. Попробуйте «Обновить список» и повторить автоподбор.");
@@ -1388,6 +1578,8 @@ internal sealed class MainForm : Form
                         "Автоподбор узла", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
+            var pickedRow = FindLinkNetRow(picked.Name);
+            if (pickedRow != null && !pickedRow.Visible) ClearLinkNetFilters();
             SelectLinkNetNode(picked.Name);
             _settings.LinkNetNodeName = picked.Name;
             var infoPicked = LinkNetTestStore.Get(picked.Name);
@@ -2961,7 +3153,7 @@ internal sealed class MainForm : Form
             string mode = _linkNet.TunMode ? (_linkNet.TunAllTraffic ? "tun-all" : "tun-youtube") : "proxy";
             _linkNet.Stop();
             _linkNetProbeSummary = "";
-            var node = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 3);
+            var node = await RunAutoPickLinkNetNodeAsync(forStart: true, maxBatches: 6, stopAfterFirstOkBatch: true);
             if (node == null)
             {
                 AppendLog("Автопилот: рабочий узел Link NET не найден.");
