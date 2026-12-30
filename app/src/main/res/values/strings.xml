@@ -440,9 +440,13 @@
     <string name="doh_recheck_summary">Замер TCP+TLS до GGC для Cloudflare, Google, Quad9 и AdGuard</string>
     <string name="doh_recheck_running">Проверяем провайдеров DoH…</string>
     <string name="doh_recheck_failed">Не удалось замерить провайдеров DoH — выбран запасной вариант.</string>
+    <string name="doh_recheck_ggc_failed">DoH-провайдеры доступны, но TCP+TLS до GGC не прошёл ни у одного — выбран запасной вариант (GGC недоступен).</string>
     <string name="doh_report_title">Провайдеры DoH</string>
     <string name="doh_report_header">Замер TCP+TLS до GGC (rr*.googlevideo.com):</string>
-    <string name="doh_report_none">Ни один провайдер не ответил.</string>
+    <string name="doh_report_none">Ни один DoH-провайдер не ответил (прямой HTTPS к DoH заблокирован или нет сети).</string>
+    <string name="doh_report_doh_only_header">DoH-провайдеры ответили, но TCP+TLS до GGC (rr*.googlevideo.com) не прошёл ни у одного:</string>
+    <string name="doh_report_doh_line">%1$s — DoH %2$d мс (%3$s)</string>
+    <string name="doh_report_ggc_unreachable">Это не сбой DoH: сам DoH работает, но GGC/SNI-хост YouTube заблокирован провайдером или мешает активный VPN/DPI. Выбран запасной Google (GGC недоступен); в VPN-режиме DoH работает через локальный прокси и перебирает провайдеров.</string>
     <string name="doh_report_line">%1$s — GGC %2$d мс, DoH %3$d мс (%4$s → %5$s)</string>
     <string name="doh_report_selected">Выбран: %1$s — %2$d мс до GGC</string>
     <string name="diagnostic_export">Сохранить отчёт</string>

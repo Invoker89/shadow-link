@@ -333,10 +333,14 @@
     <string name="doh_recheck_title">Test DoH providers now</string>
     <string name="doh_recheck_summary">Measure TCP+TLS to GGC for Cloudflare, Google, Quad9 and AdGuard</string>
     <string name="doh_recheck_running">Testing DoH providers…</string>
-    <string name="doh_recheck_failed">Could not measure DoH providers — fallback selected.</string>
+    <string name="doh_recheck_failed">Could not measure DoH providers - fallback selected.</string>
+    <string name="doh_recheck_ggc_failed">DoH providers are reachable, but TCP+TLS to GGC failed for all - fallback selected (GGC unavailable).</string>
     <string name="doh_report_title">DoH providers</string>
     <string name="doh_report_header">TCP+TLS timing to GGC (rr*.googlevideo.com):</string>
-    <string name="doh_report_none">No provider responded.</string>
+    <string name="doh_report_none">No DoH provider responded (direct HTTPS to DoH is blocked or there is no network).</string>
+    <string name="doh_report_doh_only_header">DoH providers responded, but TCP+TLS to GGC (rr*.googlevideo.com) failed for all:</string>
+    <string name="doh_report_doh_line">%1$s — DoH %2$d ms (%3$s)</string>
+    <string name="doh_report_ggc_unreachable">This is not a DoH failure: DoH itself works, but the YouTube GGC/SNI host is blocked by the ISP or affected by active VPN/DPI. Fallback Google selected (GGC unavailable); in VPN mode DoH runs through the local proxy and retries providers.</string>
     <string name="doh_report_line">%1$s — GGC %2$d ms, DoH %3$d ms (%4$s → %5$s)</string>
     <string name="doh_report_selected">Selected: %1$s — %2$d ms to GGC</string>
     <string name="diagnostic_export">Save report</string>

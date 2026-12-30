@@ -686,14 +686,19 @@ class MainActivity : BaseActivity() {
                 if (chosen != null) {
                     DohResolver.saveAutoSnapshot(prefs, chosen, netType, now)
                 } else {
-                    val fallback = DohResolver.pickGgcFallbackProvider()
+                    val fallback = DohResolver.pickGgcFallbackProvider(measured)
                     DohResolver.saveAutoFallback(prefs, fallback, netType, now)
                 }
                 measured
             }
             if (isFinishing || isDestroyed) return@launch
             val text = DohResolver.formatProbeReport(this@MainActivity, report) +
-                if (report.selected == null) "\n\n" + getString(R.string.doh_recheck_failed) else ""
+                if (report.selected == null) {
+                    "\n\n" + getString(
+                        if (report.dohResponded.isNotEmpty()) R.string.doh_recheck_ggc_failed
+                        else R.string.doh_recheck_failed
+                    )
+                } else ""
             AlertDialog.Builder(this@MainActivity)
                 .setTitle(R.string.doh_report_title)
                 .setMessage(text)

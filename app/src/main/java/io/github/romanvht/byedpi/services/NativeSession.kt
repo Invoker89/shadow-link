@@ -241,7 +241,7 @@ internal class NativeSession(
                                         DohResolver.saveAutoSnapshot(prefs, chosen, netType, now)
                                         chosen.id
                                     } else {
-                                        val fallback = DohResolver.pickGgcFallbackProvider()
+                                        val fallback = DohResolver.pickGgcFallbackProvider(report)
                                         DohResolver.saveAutoFallback(prefs, fallback, netType, now)
                                         fallback
                                     }

@@ -269,7 +269,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 if (chosen != null) {
                     DohResolver.saveAutoSnapshot(prefs, chosen, netType, now)
                 } else {
-                    val fallback = DohResolver.pickGgcFallbackProvider()
+                    val fallback = DohResolver.pickGgcFallbackProvider(measured)
                     DohResolver.saveAutoFallback(prefs, fallback, netType, now)
                 }
                 measured
@@ -278,7 +278,12 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             if (!isAdded) return@launch
             updatePreferences()
             val text = DohResolver.formatProbeReport(requireContext(), report) +
-                if (report.selected == null) "\n\n" + getString(R.string.doh_recheck_failed) else ""
+                if (report.selected == null) {
+                    "\n\n" + getString(
+                        if (report.dohResponded.isNotEmpty()) R.string.doh_recheck_ggc_failed
+                        else R.string.doh_recheck_failed
+                    )
+                } else ""
             AlertDialog.Builder(requireContext())
                 .setTitle(R.string.doh_report_title)
                 .setMessage(text)

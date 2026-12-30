@@ -36,9 +36,17 @@ object DohResolver {
         val ip: String,
     )
 
+    /** Провайдер, чей DoH-запрос реально ответил (даже если TCP+TLS до GGC не прошёл). */
+    data class ProviderDoh(
+        val id: String,
+        val dohMs: Long,
+        val host: String,
+    )
+
     data class GgcProbeReport(
         val selected: ProviderScore?,
         val results: List<ProviderScore>,
+        val dohResponded: List<ProviderDoh> = emptyList(),
     )
 
     data class AutoProviderSnapshot(
@@ -268,12 +276,18 @@ object DohResolver {
         }
     }
 
-    private fun probeProviderGgc(id: String, template: String, hosts: List<String>): ProviderScore? {
+    private fun probeProviderGgc(
+        id: String,
+        template: String,
+        hosts: List<String>,
+        onDohOk: (dohMs: Long, host: String) -> Unit,
+    ): ProviderScore? {
         for (host in hosts) {
             val resolved = queryProviderJson(template, host, 1600) ?: continue
             val ips = resolved.first
             if (ips.isEmpty()) continue
             val dohMs = resolved.second
+            onDohOk(dohMs, host)
             var bestIp: String? = null
             var bestMs = Long.MAX_VALUE
             for (ip in ips.take(2)) {
@@ -295,21 +309,29 @@ object DohResolver {
      * и возвращает полный отчёт (для настроек и диагностики).
      */
     fun measureGgcProviders(): GgcProbeReport {
-        val hosts = GGC_VERIFIED_HOSTS.shuffled() + GGC_EXTRA_HOSTS.shuffled().take(2)
+        val hosts = GGC_VERIFIED_HOSTS.shuffled() + GGC_EXTRA_HOSTS.shuffled().take(1)
+        val dohResponded = ConcurrentHashMap<String, ProviderDoh>()
         val pool = Executors.newFixedThreadPool(GGC_PROVIDERS.size) { r ->
             Thread(r, "ShadowLink-GgcProbe").apply { isDaemon = true }
         }
         return try {
             val tasks = GGC_PROVIDERS.map { (id, tpl) ->
-                Callable { probeProviderGgc(id, tpl, hosts) }
+                Callable {
+                    probeProviderGgc(id, tpl, hosts) { dohMs, host ->
+                        dohResponded.putIfAbsent(id, ProviderDoh(id, dohMs, host))
+                    }
+                }
             }
-            val futures = pool.invokeAll(tasks, 5200, TimeUnit.MILLISECONDS)
+            // 8с: при заблокированном GGC каждый хост может «съесть» пару таймаутов,
+            // а 5.2с не хватало даже на второй хост и давало ложное «никто не ответил».
+            val futures = pool.invokeAll(tasks, 8000, TimeUnit.MILLISECONDS)
             val results = futures.mapNotNull { future ->
                 runCatching { if (future.isDone && !future.isCancelled) future.get() else null }.getOrNull()
             }.sortedWith(compareBy<ProviderScore> { it.handshakeMs }.thenBy { it.dohMs })
-            GgcProbeReport(results.firstOrNull(), results)
+            val responded = dohResponded.values.sortedBy { it.dohMs }
+            GgcProbeReport(results.firstOrNull(), results, responded)
         } catch (_: Exception) {
-            GgcProbeReport(null, emptyList())
+            GgcProbeReport(null, emptyList(), emptyList())
         } finally {
             pool.shutdownNow()
         }
@@ -357,7 +379,13 @@ object DohResolver {
      * Cloudflare. Если Google через прокси недоступен, LocalDohServer сам
      * переключится на встроенные fallback-провайдеры.
      */
-    fun pickGgcFallbackProvider(): String = "google"
+    fun pickGgcFallbackProvider(report: GgcProbeReport? = null): String {
+        val responded = report?.dohResponded.orEmpty()
+        // Google предпочтителен для GGC-адресов, но только если его DoH реально ответил;
+        // иначе берём быстрейший ответивший DoH, чтобы не выбрать заблокированный провайдер.
+        if (responded.any { it.id == "google" }) return "google"
+        return responded.firstOrNull()?.id ?: "google"
+    }
 
     fun pickFastestProvider(): String =
         measureGgcProviders().selected?.id ?: pickFastestBasicProvider()
@@ -463,7 +491,25 @@ object DohResolver {
         val sb = StringBuilder()
         sb.appendLine(context.getString(R.string.doh_report_header))
         if (report.results.isEmpty()) {
-            sb.append(context.getString(R.string.doh_report_none))
+            if (report.dohResponded.isNotEmpty()) {
+                // DoH-запросы прошли, но TCP+TLS до GGC не установился: это блокировка GGC/SNI,
+                // а не отказ DoH-провайдеров.
+                sb.appendLine(context.getString(R.string.doh_report_doh_only_header))
+                report.dohResponded.forEach { d ->
+                    sb.appendLine(
+                        "• " + context.getString(
+                            R.string.doh_report_doh_line,
+                            providerDisplayName(d.id),
+                            d.dohMs,
+                            d.host,
+                        )
+                    )
+                }
+                sb.appendLine()
+                sb.append(context.getString(R.string.doh_report_ggc_unreachable))
+            } else {
+                sb.append(context.getString(R.string.doh_report_none))
+            }
             return sb.toString().trim()
         }
         report.results.forEach { score ->
