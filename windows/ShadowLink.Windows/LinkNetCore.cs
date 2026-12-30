@@ -142,6 +142,9 @@ internal static class LinkNetFeed
         return result;
     }
 
+    /// <summary>Разбор JSON-конфига Clash/Mihomo (массив "proxies") — например, подписки.</summary>
+    internal static List<LinkNetNode> ParseProxiesJson(string json) => Parse(json);
+
     private static string GetString(JsonElement el, string name) =>
         el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
@@ -218,7 +221,8 @@ internal sealed class LinkNetController : IDisposable
     }
 
     public async Task StartAsync(LinkNetNode node, int port, Action<string>? log, CancellationToken ct,
-        bool useTun = false, bool tunAllTraffic = false)
+        bool useTun = false, bool tunAllTraffic = false, string? dnsProvider = null, string? dnsCustomUrl = null,
+        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null)
     {
         Stop();
         string core = AppPaths.LinkNetCorePath;
@@ -249,7 +253,8 @@ internal sealed class LinkNetController : IDisposable
                     throw new FileNotFoundException("Не найден wintun.dll (engine\\wintun.dll) для TUN-режима Link NET.");
                 File.Copy(wintun, Path.Combine(workDir, "wintun.dll"), overwrite: true);
             }
-            File.WriteAllText(configPath, BuildConfig(node, port, ctlPort, useTun, tunAllTraffic), new UTF8Encoding(false));
+            File.WriteAllText(configPath, BuildConfig(node, port, ctlPort, useTun, tunAllTraffic,
+                dnsProvider, dnsCustomUrl, includeDomains, bypassDomains), new UTF8Encoding(false));
         }
         catch
         {
@@ -554,7 +559,8 @@ internal sealed class LinkNetController : IDisposable
     }
 
     private static string BuildConfig(LinkNetNode node, int port, int ctlPort, bool useTun = false,
-        bool tunAllTraffic = false)
+        bool tunAllTraffic = false, string? dnsProvider = null, string? dnsCustomUrl = null,
+        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("{");
@@ -574,14 +580,17 @@ internal sealed class LinkNetController : IDisposable
         sb.AppendLine("  ],");
         if (useTun)
         {
+            string[] dnsServers = LinkNetDnsPresets.Resolve(dnsProvider, dnsCustomUrl);
             sb.AppendLine("  \"dns\": {");
             sb.AppendLine("    \"enable\": true,");
             sb.AppendLine("    \"ipv6\": false,");
             sb.AppendLine("    \"enhanced-mode\": \"fake-ip\",");
             sb.AppendLine("    \"fake-ip-range\": \"198.18.0.1/16\",");
             sb.AppendLine("    \"fake-ip-filter\": [\"*.lan\", \"*.local\", \"+.msftconnecttest.com\", \"+.msftncsi.com\", \"+.pool.ntp.org\"],");
-            sb.AppendLine("    \"nameserver\": [\"https://dns.google/dns-query\", \"https://cloudflare-dns.com/dns-query\"],");
-            sb.AppendLine("    \"fallback\": [\"https://dns.google/dns-query\", \"https://1.1.1.1/dns-query\"]");
+            sb.Append("    \"default-nameserver\": [\"1.1.1.1\", \"8.8.8.8\"],").AppendLine();
+            sb.Append("    \"nameserver\": [")
+                .Append(string.Join(", ", dnsServers.Select(s => JsonSerializer.Serialize(s))))
+                .AppendLine("]");
             sb.AppendLine("  },");
             sb.AppendLine("  \"tun\": {");
             sb.AppendLine("    \"enable\": true,");
@@ -593,23 +602,52 @@ internal sealed class LinkNetController : IDisposable
             sb.AppendLine("    \"dns-hijack\": [\"any:53\", \"tcp://any:53\"],");
             sb.AppendLine("    \"mtu\": 1500");
             sb.AppendLine("  },");
+            var rules = new List<string>
+            {
+                "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+                "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+                "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+                "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+                "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
+                "IP-CIDR,224.0.0.0/4,DIRECT,no-resolve",
+                "DOMAIN-SUFFIX,local,DIRECT",
+                "DOMAIN-SUFFIX,lan,DIRECT",
+                "DOMAIN-SUFFIX,msftconnecttest.com,DIRECT",
+                "DOMAIN-SUFFIX,msftncsi.com,DIRECT",
+            };
+            var seenRules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var userBypass = LinkNetDomainRules.Parse(string.Join("\n", bypassDomains ?? Array.Empty<string>()));
+            foreach (var d in userBypass)
+            {
+                string rule = $"DOMAIN-SUFFIX,{d},DIRECT";
+                if (seenRules.Add(rule)) rules.Add(rule);
+            }
             if (tunAllTraffic)
             {
-                sb.AppendLine("  \"rules\": [\"MATCH,LINKNET\"]");
+                rules.Add("MATCH,LINKNET");
             }
             else
             {
-                sb.AppendLine("  \"rules\": [");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,youtube.com,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,youtu.be,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,youtube-nocookie.com,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,googlevideo.com,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,c.youtube.com,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN-SUFFIX,ytimg.com,LINKNET\",");
-                sb.AppendLine("    \"DOMAIN,youtubei.googleapis.com,LINKNET\",");
-                sb.AppendLine("    \"MATCH,DIRECT\"");
-                sb.AppendLine("  ]");
+                var userInclude = LinkNetDomainRules.Parse(string.Join("\n", includeDomains ?? Array.Empty<string>()));
+                var include = new List<string>();
+                var seenInclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var d in LinkNetDomainRules.YouTubeDomains)
+                    if (seenInclude.Add(d)) include.Add(d);
+                foreach (var d in userInclude)
+                    if (seenInclude.Add(d)) include.Add(d);
+                foreach (var d in include)
+                {
+                    string rule = string.Equals(d, LinkNetDomainRules.YouTubeApiHost, StringComparison.OrdinalIgnoreCase)
+                        ? $"DOMAIN,{d},LINKNET"
+                        : $"DOMAIN-SUFFIX,{d},LINKNET";
+                    if (seenRules.Add(rule)) rules.Add(rule);
+                }
+                rules.Add("MATCH,DIRECT");
             }
+            sb.AppendLine("  \"rules\": [");
+            for (int i = 0; i < rules.Count; i++)
+                sb.Append("    ").Append(JsonSerializer.Serialize(rules[i])).Append(i == rules.Count - 1 ? "\n" : ",\n");
+            sb.AppendLine("  ]");
         }
         else
         {

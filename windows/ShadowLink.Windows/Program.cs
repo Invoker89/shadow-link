@@ -38,6 +38,7 @@ internal static class AppPaths
     public static string LinkNetDir { get; } = Path.Combine(DataDir, "linknet");
     public static string LinkNetNodesPath { get; } = Path.Combine(DataDir, "linknet-nodes.json");
     public static string LinkNetTestsPath { get; } = Path.Combine(DataDir, "linknet-tests.json");
+    public static string LinkNetProfilesPath { get; } = Path.Combine(DataDir, "linknet-profiles.json");
     public static string PodborHistoryBasePath { get; } = Path.Combine(DataDir, "podbor-history.json");
     public static string CatalogDir { get; } = Path.Combine(DataDir, "catalog");
     public static string CatalogListPath { get; } = Path.Combine(CatalogDir, "catalog_strategies.list");
@@ -95,6 +96,10 @@ internal sealed class AppSettings
     public string LinkNetNodeName { get; set; } = "";
     public bool LinkNetVideoRouting { get; set; } = true;
     public string LinkNetMode { get; set; } = "proxy";
+    public string LinkNetDohProvider { get; set; } = "cloudflare";
+    public string LinkNetDohCustom { get; set; } = "";
+    public string LinkNetTunIncludeDomains { get; set; } = "";
+    public string LinkNetTunBypassDomains { get; set; } = "";
     public bool AutopilotEnabled { get; set; } = true;
     public string WinDivertPresetId { get; set; } = "general";
     public bool CrashRestorePending { get; set; }
@@ -133,6 +138,13 @@ internal sealed class AppSettings
             LinkNetPort = 10808 == SocksPort || 10808 == HttpPort ? 20808 : 10808;
         LinkNetNodeName ??= "";
         LinkNetMode = LinkNetMode is "proxy" or "tun-youtube" or "tun-all" ? LinkNetMode : "proxy";
+        LinkNetDohProvider ??= "cloudflare";
+        LinkNetDohProvider = LinkNetDohProvider is "cloudflare" or "google" or "quad9" or "adguard" or "custom"
+            ? LinkNetDohProvider
+            : "cloudflare";
+        LinkNetDohCustom ??= "";
+        LinkNetTunIncludeDomains ??= "";
+        LinkNetTunBypassDomains ??= "";
         WinDivertPresetId ??= "general";
         SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
         if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);

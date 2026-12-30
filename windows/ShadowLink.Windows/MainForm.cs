@@ -88,6 +88,7 @@ internal sealed class MainForm : Form
 
     // Link NET tab
     private readonly LinkNetController _linkNet = new();
+    private List<LinkNetNode> _feedNodes = new();
     private List<LinkNetNode> _linkNetNodes = new();
     private DataGridView _gridLinkNet = null!;
     private NumericUpDown _numLinkNetPort = null!;
@@ -98,6 +99,8 @@ internal sealed class MainForm : Form
     private Button _btnLinkNetAutoPick = null!;
     private Button _btnLinkNetStart = null!;
     private Button _btnLinkNetStop = null!;
+    private Button _btnLinkNetTunSettings = null!;
+    private Button _btnLinkNetProfiles = null!;
     private Label _lblLinkNetStatus = null!;
     private CancellationTokenSource? _linkNetTestCts;
     private CancellationTokenSource? _linkNetPickCts;
@@ -771,7 +774,7 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 218));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 252));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
@@ -845,6 +848,16 @@ internal sealed class MainForm : Form
             Text = "■  Остановить", Location = new Point(642, 128), Size = new Size(112, 34), Enabled = false,
         };
         _btnLinkNetStop.Click += (_, _) => StopLinkNetFromUi();
+        _btnLinkNetTunSettings = new Button
+        {
+            Text = "Настройки TUN…", Location = new Point(12, 170), Size = new Size(160, 30),
+        };
+        _btnLinkNetTunSettings.Click += (_, _) => OpenTunSettingsDialog();
+        _btnLinkNetProfiles = new Button
+        {
+            Text = "Профили и подписки…", Location = new Point(180, 170), Size = new Size(180, 30),
+        };
+        _btnLinkNetProfiles.Click += (_, _) => OpenProfilesDialog();
         _lblLinkNetStatus = new Label
         {
             Text = "Готов", Location = new Point(606, 62), Size = new Size(420, 24),
@@ -854,14 +867,14 @@ internal sealed class MainForm : Form
         {
             Text = "Прокси-режим поднимает локальный SOCKS/HTTP и маршрутизирует YouTube через DPI-мост. TUN-режим (wintun) перехватывает трафик " +
                    "всей системы или только YouTube и требует прав администратора (UAC); в TUN-режиме DPI-мост не нужен. WinDivert и TUN одновременно не запускаются.",
-            Location = new Point(12, 172), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
+            Location = new Point(12, 208), Size = new Size(1040, 20), ForeColor = Color.FromArgb(90, 96, 108),
             AutoEllipsis = true,
         };
         top.Controls.AddRange(new Control[]
         {
             lblPort, _numLinkNetPort, lblPortHint, lblMode, _cmbLinkNetMode, _chkLinkNetVideo,
             _btnLinkNetRefresh, _btnLinkNetTest, _btnLinkNetAutoPick, _btnLinkNetStart, _btnLinkNetStop,
-            _lblLinkNetStatus, hint,
+            _btnLinkNetTunSettings, _btnLinkNetProfiles, _lblLinkNetStatus, hint,
         });
 
         void LayoutLinkNetTop()
@@ -915,8 +928,18 @@ internal sealed class MainForm : Form
 
     private void LoadLinkNetCache()
     {
-        _linkNetNodes = LinkNetFeed.LoadCache();
-        PopulateLinkNetGrid(_settings.LinkNetNodeName);
+        _feedNodes = LinkNetFeed.LoadCache();
+        RebuildLinkNetNodes(_settings.LinkNetNodeName);
+    }
+
+    /// <summary>Публичный список + локальные профили (подписки и свои ссылки) без дублей имён.</summary>
+    private void RebuildLinkNetNodes(string? selectName, bool refreshGrid = true)
+    {
+        var merged = new List<LinkNetNode>();
+        merged.AddRange(_feedNodes);
+        merged.AddRange(LinkNetProfiles.LoadUserNodes());
+        _linkNetNodes = LinkNetProfiles.DedupeNames(merged);
+        if (refreshGrid) PopulateLinkNetGrid(selectName);
     }
 
     private LinkNetNode? GetSelectedLinkNetNode()
@@ -1103,6 +1126,8 @@ internal sealed class MainForm : Form
         _numLinkNetPort!.Enabled = !_linkNetBusy && !running;
         _cmbLinkNetMode!.Enabled = !_linkNetBusy && !running;
         _chkLinkNetVideo!.Enabled = !_linkNetBusy && !running && GetLinkNetMode() == "proxy";
+        _btnLinkNetTunSettings!.Enabled = !_linkNetBusy;
+        _btnLinkNetProfiles!.Enabled = !_linkNetBusy && !running;
         if (_linkNetBusy) return;
         if (running)
         {
@@ -1132,9 +1157,10 @@ internal sealed class MainForm : Form
         {
             var nodes = await LinkNetFeed.FetchAsync(auto ? null : AppendLog, CancellationToken.None);
             string? selected = GetSelectedLinkNetNode()?.Name ?? _settings.LinkNetNodeName;
-            _linkNetNodes = nodes;
-            PopulateLinkNetGrid(selected);
-            if (!auto) AppendLog($"Список Link NET обновлён: {nodes.Count} узлов.");
+            _feedNodes = nodes;
+            RebuildLinkNetNodes(selected);
+            if (!auto)
+                AppendLog($"Список Link NET обновлён: публичных {nodes.Count}, всего {_linkNetNodes.Count} узлов.");
         }
         catch (Exception ex)
         {
@@ -1212,10 +1238,19 @@ internal sealed class MainForm : Form
         AppendLog(useTun
             ? $"Link NET: запускаю TUN-режим ({(tunAll ? "весь трафик" : "только YouTube")}), узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…"
             : $"Link NET: запускаю узел {node.Name} ({node.Type}) на 127.0.0.1:{port}…");
+        if (useTun)
+        {
+            var inc = LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains);
+            var byp = LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains);
+            AppendLog($"Link NET TUN: DoH {LinkNetDnsPresets.TitleOf(_settings.LinkNetDohProvider)}, " +
+                      $"своих доменов через туннель: {inc.Count}, в обход: {byp.Count}.");
+        }
         try
         {
             await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None,
-                useTun, tunAll);
+                useTun, tunAll, _settings.LinkNetDohProvider, _settings.LinkNetDohCustom,
+                LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains),
+                LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains));
             var info = LinkNetTestStore.Get(node.Name);
             _linkNetProbeSummary = info != null && info.Ok ? $"Узел OK · {info.Kbps} КБ/с" : "";
             if (useTun)
@@ -1253,13 +1288,14 @@ internal sealed class MainForm : Form
         if (_linkNet.IsRunning || !_settings.LinkNetVideoRouting || GetLinkNetMode() != "proxy") return;
         if (_linkNetNodes.Count == 0)
         {
-            _linkNetNodes = LinkNetFeed.LoadCache();
+            _feedNodes = LinkNetFeed.LoadCache();
+            RebuildLinkNetNodes(_settings.LinkNetNodeName, refreshGrid: false);
             if (_linkNetNodes.Count == 0)
             {
                 try
                 {
                     _lblEngineStatus.Text = "Загрузка списка узлов Link NET…";
-                    _linkNetNodes = await LinkNetFeed.FetchAsync(null, ct);
+                    _feedNodes = await LinkNetFeed.FetchAsync(null, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -1271,6 +1307,7 @@ internal sealed class MainForm : Form
                               " — YouTube пойдёт через DPI.");
                     return;
                 }
+                RebuildLinkNetNodes(_settings.LinkNetNodeName, refreshGrid: false);
             }
             PopulateLinkNetGrid(_settings.LinkNetNodeName);
         }
@@ -1448,6 +1485,403 @@ internal sealed class MainForm : Form
             _linkNetBusy = false;
             UpdateLinkNetUi();
         }
+    }
+
+    // ============================ LINK NET: TUN SETTINGS / PROFILES ============================
+
+    private void OpenTunSettingsDialog()
+    {
+        if (_linkNetBusy) return;
+        using var dlg = new Form
+        {
+            Text = "Link NET · настройки TUN",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+            ClientSize = new Size(620, 532),
+            Font = Font, AutoScaleMode = AutoScaleMode.Font,
+            BackColor = Color.FromArgb(246, 247, 250),
+        };
+        var lblDoh = new Label { Text = "DoH для TUN (DNS ядра Link NET):", Location = new Point(16, 16), AutoSize = true };
+        var cmbDoh = new ComboBox
+        {
+            Location = new Point(16, 40), Size = new Size(320, 26), DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+        int sel = 0;
+        for (int i = 0; i < LinkNetDnsPresets.All.Length; i++)
+        {
+            cmbDoh.Items.Add(LinkNetDnsPresets.All[i].Title);
+            if (LinkNetDnsPresets.All[i].Id.Equals(_settings.LinkNetDohProvider, StringComparison.OrdinalIgnoreCase)) sel = i;
+        }
+        cmbDoh.SelectedIndex = sel;
+        var lblCustom = new Label
+        {
+            Text = "Свой DoH URL (используется для «Свой DoH URL»; https://, tls:// или quic://):",
+            Location = new Point(16, 80), AutoSize = true, ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var txtCustom = new TextBox
+        {
+            Location = new Point(16, 104), Size = new Size(588, 24), Text = _settings.LinkNetDohCustom,
+        };
+        void SyncCustom()
+        {
+            int i = cmbDoh.SelectedIndex;
+            string id = i >= 0 && i < LinkNetDnsPresets.All.Length ? LinkNetDnsPresets.All[i].Id : "cloudflare";
+            txtCustom.Enabled = id == "custom";
+        }
+        cmbDoh.SelectedIndexChanged += (_, _) => SyncCustom();
+        SyncCustom();
+        var lblInc = new Label
+        {
+            Text = "Домены через Link NET (режим «только YouTube»; по одному в строке или через запятую):",
+            Location = new Point(16, 142), AutoSize = true,
+        };
+        var txtInc = new TextBox
+        {
+            Location = new Point(16, 166), Size = new Size(588, 110), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = _settings.LinkNetTunIncludeDomains, Font = new Font("Consolas", 9f),
+        };
+        var lblBy = new Label
+        {
+            Text = "Домены в обход туннеля (DIRECT; работают в обоих TUN-режимах):",
+            Location = new Point(16, 288), AutoSize = true,
+        };
+        var txtBy = new TextBox
+        {
+            Location = new Point(16, 312), Size = new Size(588, 110), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = _settings.LinkNetTunBypassDomains, Font = new Font("Consolas", 9f),
+        };
+        var note = new Label
+        {
+            Text = "В режиме «весь трафик» всё, кроме списка обхода, идёт через узел. Локальные сети " +
+                   "(10.x, 172.16–31.x, 192.168.x) всегда в обход; YouTube-домены в режиме «только YouTube» " +
+                   "добавляются автоматически. Изменения применятся при следующем запуске Link NET.",
+            Location = new Point(16, 432), Size = new Size(588, 44), ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var btnOk = new Button
+        {
+            Text = "OK", Location = new Point(408, 486), Size = new Size(94, 32), DialogResult = DialogResult.OK,
+        };
+        var btnCancel = new Button
+        {
+            Text = "Отмена", Location = new Point(510, 486), Size = new Size(94, 32), DialogResult = DialogResult.Cancel,
+        };
+        dlg.AcceptButton = btnOk;
+        dlg.CancelButton = btnCancel;
+        dlg.Controls.AddRange(new Control[]
+        {
+            lblDoh, cmbDoh, lblCustom, txtCustom, lblInc, txtInc, lblBy, txtBy, note, btnOk, btnCancel,
+        });
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        int idx = Math.Max(0, cmbDoh.SelectedIndex);
+        string provider = LinkNetDnsPresets.All[idx].Id;
+        string custom = txtCustom.Text.Trim();
+        if (provider == "custom")
+        {
+            bool valid = Uri.TryCreate(custom, UriKind.Absolute, out var cu) &&
+                         cu.Scheme is "https" or "tls" or "quic" && !string.IsNullOrWhiteSpace(cu.Host);
+            if (!valid)
+            {
+                MessageBox.Show(this, "Укажите корректный URL DoH: https://…, tls://… или quic://…",
+                    "Link NET · настройки TUN", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+        }
+        _settings.LinkNetDohProvider = provider;
+        _settings.LinkNetDohCustom = custom;
+        _settings.LinkNetTunIncludeDomains = txtInc.Text.Trim();
+        _settings.LinkNetTunBypassDomains = txtBy.Text.Trim();
+        _settings.Save();
+        int incCount = LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains).Count;
+        int bypCount = LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains).Count;
+        AppendLog($"Link NET TUN: настройки сохранены — DoH {LinkNetDnsPresets.TitleOf(provider)}, " +
+                  $"домены через туннель: {incCount}, в обход: {bypCount}.");
+        if (_linkNet.IsRunning)
+            MessageBox.Show(this, "Настройки TUN сохранены. Они применятся после перезапуска Link NET.",
+                "Link NET · настройки TUN", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void OpenProfilesDialog()
+    {
+        if (_linkNetBusy || _linkNet.IsRunning) return;
+        using var dlg = new Form
+        {
+            Text = "Link NET · профили и подписки",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+            ClientSize = new Size(720, 600),
+            Font = Font, AutoScaleMode = AutoScaleMode.Font,
+            BackColor = Color.FromArgb(246, 247, 250),
+        };
+        var lblSubs = new Label
+        {
+            Text = "Подписки (JSON Mihomo/Clash, base64-список или список ссылок):",
+            Location = new Point(16, 14), AutoSize = true,
+        };
+        var lstSubs = new ListBox
+        {
+            Location = new Point(16, 38), Size = new Size(688, 110), IntegralHeight = false,
+        };
+        var subs = new List<LinkNetSubscription>();
+
+        void ReloadSubs(LinkNetProfileData data)
+        {
+            subs = data.Subscriptions.ToList();
+            lstSubs.Items.Clear();
+            foreach (var s in subs)
+                lstSubs.Items.Add($"{s.Title} — {s.Nodes.Count} узл. · {s.UpdatedUtc.ToLocalTime():dd.MM HH:mm} · {s.Url}");
+        }
+        var lblCount = new Label
+        {
+            Location = new Point(370, 452), Size = new Size(334, 32), TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true, ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        void UpdateSummary()
+        {
+            var d = LinkNetProfiles.Load();
+            int total = LinkNetProfiles.LoadUserNodes().Count;
+            lblCount.Text = $"Своих ссылок: {d.ManualLinks.Count} · подписок: {d.Subscriptions.Count} · узлов: {total}";
+        }
+        var btnAddSub = new Button
+        {
+            Text = "＋ Добавить подписку", Location = new Point(16, 156), Size = new Size(160, 32),
+        };
+        var btnUpdateAll = new Button
+        {
+            Text = "Обновить все", Location = new Point(184, 156), Size = new Size(116, 32),
+        };
+        var btnUpdateOne = new Button
+        {
+            Text = "Обновить выбранную", Location = new Point(308, 156), Size = new Size(152, 32),
+        };
+        var btnRemoveSub = new Button
+        {
+            Text = "Удалить выбранную", Location = new Point(468, 156), Size = new Size(152, 32),
+        };
+        var lblTitle = new Label { Text = "Название:", Location = new Point(16, 204), AutoSize = true };
+        var txtSubTitle = new TextBox { Location = new Point(90, 200), Size = new Size(176, 24) };
+        var lblUrl = new Label { Text = "URL подписки:", Location = new Point(278, 204), AutoSize = true };
+        var txtSubUrl = new TextBox { Location = new Point(378, 200), Size = new Size(326, 24) };
+        var lblManual = new Label
+        {
+            Text = "Свои ссылки (vless://, vmess://, ss://, hysteria2://, hy2://, anytls://, trojan://, socks5:// — " +
+                   "по одной в строке; можно вставить base64-блок):",
+            Location = new Point(16, 244), Size = new Size(688, 30),
+        };
+        var txtManual = new TextBox
+        {
+            Location = new Point(16, 278), Size = new Size(688, 164), Multiline = true,
+            ScrollBars = ScrollBars.Both, WordWrap = false, AcceptsReturn = true,
+            Font = new Font("Consolas", 9f),
+        };
+        var btnImport = new Button
+        {
+            Text = "Импортировать ссылки", Location = new Point(16, 452), Size = new Size(168, 32),
+        };
+        var btnClear = new Button
+        {
+            Text = "Очистить свои ссылки", Location = new Point(192, 452), Size = new Size(168, 32),
+        };
+        var lblNote = new Label
+        {
+            Text = "Профили хранятся локально в %LOCALAPPDATA%\\ShadowLink\\linknet-profiles.json и появляются в таблице " +
+                   "Link NET вместе с публичным списком; их можно проверять и выбирать как обычные узлы. " +
+                   "Подписки в формате Clash YAML не поддерживаются.",
+            Location = new Point(16, 494), Size = new Size(688, 40), ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var btnClose = new Button
+        {
+            Text = "Закрыть", Location = new Point(604, 552), Size = new Size(100, 32), DialogResult = DialogResult.Cancel,
+        };
+        dlg.CancelButton = btnClose;
+        dlg.Controls.AddRange(new Control[]
+        {
+            lblSubs, lstSubs, btnAddSub, btnUpdateAll, btnUpdateOne, btnRemoveSub,
+            lblTitle, txtSubTitle, lblUrl, txtSubUrl, lblManual, txtManual,
+            btnImport, btnClear, lblCount, lblNote, btnClose,
+        });
+
+        using var fetchCts = new CancellationTokenSource();
+        bool busy = false;
+        void SetBusy(bool b)
+        {
+            busy = b;
+            dlg.UseWaitCursor = b;
+            foreach (var c in new Control[]
+                     {
+                         btnAddSub, btnUpdateAll, btnUpdateOne, btnRemoveSub, btnImport, btnClear, btnClose,
+                         lstSubs, txtSubTitle, txtSubUrl, txtManual,
+                     })
+                c.Enabled = !b;
+        }
+        void ShowError(string msg)
+        {
+            if (!dlg.IsDisposed)
+                MessageBox.Show(dlg, msg, "Профили Link NET", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        dlg.FormClosing += (_, _) =>
+        {
+            try { if (busy) fetchCts.Cancel(); } catch { }
+        };
+
+        btnAddSub.Click += async (_, _) =>
+        {
+            if (busy) return;
+            string url = txtSubUrl.Text.Trim();
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https"))
+            {
+                ShowError("Укажите URL подписки (http:// или https://).");
+                return;
+            }
+            string title = txtSubTitle.Text.Trim();
+            if (title.Length == 0) title = u.Host;
+            SetBusy(true);
+            lblCount.Text = "Загрузка подписки…";
+            try
+            {
+                var (nodes, msg) = await LinkNetProfiles.FetchSubscriptionAsync(url, fetchCts.Token);
+                if (dlg.IsDisposed) return;
+                var data = LinkNetProfiles.Load();
+                data.Subscriptions.Add(new LinkNetSubscription
+                {
+                    Title = title, Url = url, UpdatedUtc = DateTimeOffset.UtcNow, Nodes = nodes,
+                });
+                LinkNetProfiles.Save(data);
+                ReloadSubs(data);
+                txtSubTitle.Text = "";
+                txtSubUrl.Text = "";
+                lblCount.Text = $"«{title}» добавлена: {msg}";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { if (!dlg.IsDisposed) ShowError(ex.Message); }
+            finally { if (!dlg.IsDisposed) SetBusy(false); }
+        };
+
+        btnUpdateOne.Click += async (_, _) =>
+        {
+            if (busy) return;
+            int idx = lstSubs.SelectedIndex;
+            if (idx < 0 || idx >= subs.Count) { ShowError("Выберите подписку в списке."); return; }
+            string id = subs[idx].Id;
+            string url = subs[idx].Url;
+            SetBusy(true);
+            lblCount.Text = "Обновление подписки…";
+            try
+            {
+                var (nodes, msg) = await LinkNetProfiles.FetchSubscriptionAsync(url, fetchCts.Token);
+                if (dlg.IsDisposed) return;
+                var data = LinkNetProfiles.Load();
+                var sub = data.Subscriptions.FirstOrDefault(s => s.Id == id);
+                if (sub == null) { ShowError("Подписка не найдена — возможно, она уже удалена."); return; }
+                sub.Nodes = nodes;
+                sub.UpdatedUtc = DateTimeOffset.UtcNow;
+                LinkNetProfiles.Save(data);
+                ReloadSubs(data);
+                lblCount.Text = $"«{sub.Title}»: {msg}";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { if (!dlg.IsDisposed) ShowError(ex.Message); }
+            finally { if (!dlg.IsDisposed) SetBusy(false); }
+        };
+
+        btnUpdateAll.Click += async (_, _) =>
+        {
+            if (busy) return;
+            var data = LinkNetProfiles.Load();
+            if (data.Subscriptions.Count == 0) { ShowError("Подписок пока нет."); return; }
+            SetBusy(true);
+            int ok = 0, fail = 0;
+            var errs = new List<string>();
+            for (int i = 0; i < data.Subscriptions.Count; i++)
+            {
+                if (fetchCts.IsCancellationRequested) break;
+                var sub = data.Subscriptions[i];
+                lblCount.Text = $"Обновление подписок: {i + 1}/{data.Subscriptions.Count} — {sub.Title}…";
+                try
+                {
+                    var (nodes, _) = await LinkNetProfiles.FetchSubscriptionAsync(sub.Url, fetchCts.Token);
+                    sub.Nodes = nodes;
+                    sub.UpdatedUtc = DateTimeOffset.UtcNow;
+                    ok++;
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex)
+                {
+                    fail++;
+                    errs.Add($"{sub.Title}: {ex.Message}");
+                }
+            }
+            LinkNetProfiles.Save(data);
+            if (dlg.IsDisposed) return;
+            ReloadSubs(data);
+            lblCount.Text = $"Подписки обновлены: успешно {ok}, ошибок {fail}.";
+            if (fail > 0) ShowError("Не удалось обновить:\n" + string.Join("\n", errs.Take(5)));
+        };
+
+        btnRemoveSub.Click += (_, _) =>
+        {
+            if (busy) return;
+            int idx = lstSubs.SelectedIndex;
+            if (idx < 0 || idx >= subs.Count) { ShowError("Выберите подписку в списке."); return; }
+            var target = subs[idx];
+            if (MessageBox.Show(dlg, $"Удалить подписку «{target.Title}»?", "Профили Link NET",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            var data = LinkNetProfiles.Load();
+            data.Subscriptions.RemoveAll(s => s.Id == target.Id);
+            LinkNetProfiles.Save(data);
+            ReloadSubs(data);
+            UpdateSummary();
+            lblCount.Text = "Подписка удалена.";
+        };
+
+        btnImport.Click += (_, _) =>
+        {
+            if (busy) return;
+            var (added, parsed, errors) = LinkNetProfiles.AddManualLinks(txtManual.Text);
+            if (parsed == 0)
+            {
+                ShowError("Не найдено поддерживаемых ссылок. Поддерживаются vless://, vmess://, ss://, " +
+                          "hysteria2://, hy2://, anytls://, trojan://, socks5://." +
+                          (errors > 0 ? $" Ошибок разбора: {errors}." : ""));
+                return;
+            }
+            txtManual.Text = "";
+            UpdateSummary();
+            lblCount.Text = $"Импортировано: добавлено {added}, распознано {parsed}, ошибок {errors}.";
+        };
+
+        btnClear.Click += (_, _) =>
+        {
+            if (busy) return;
+            var data = LinkNetProfiles.Load();
+            if (data.ManualLinks.Count == 0) { ShowError("Своих ссылок нет."); return; }
+            if (MessageBox.Show(dlg, $"Очистить свои ссылки ({data.ManualLinks.Count})? Подписки останутся.",
+                    "Профили Link NET", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            data.ManualLinks.Clear();
+            LinkNetProfiles.Save(data);
+            UpdateSummary();
+            lblCount.Text = "Свои ссылки очищены.";
+        };
+
+        var initial = LinkNetProfiles.Load();
+        ReloadSubs(initial);
+        UpdateSummary();
+        dlg.ShowDialog(this);
+
+        string? keep = GetSelectedLinkNetNode()?.Name ?? _settings.LinkNetNodeName;
+        RebuildLinkNetNodes(keep);
+        var sel = GetSelectedLinkNetNode();
+        if (sel != null)
+        {
+            _settings.LinkNetNodeName = sel.Name;
+            _settings.Save();
+        }
+        int userCount = LinkNetProfiles.LoadUserNodes().Count;
+        AppendLog($"Link NET: профили обновлены — публичных {_feedNodes.Count}, своих {userCount}, всего {_linkNetNodes.Count}.");
+        UpdateLinkNetUi();
     }
 
     // ============================ WINDIVERT TAB ============================
