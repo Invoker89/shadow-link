@@ -85,6 +85,7 @@ internal sealed class AppSettings
     public string LinkNetNodeName { get; set; } = "";
     public bool LinkNetVideoRouting { get; set; } = true;
     public bool AutopilotEnabled { get; set; } = true;
+    public string WinDivertPresetId { get; set; } = "general";
     public bool CrashRestorePending { get; set; }
     public bool SavedProxyEnabled { get; set; }
     public string SavedProxyServer { get; set; } = "";
@@ -120,6 +121,7 @@ internal sealed class AppSettings
         if (LinkNetPort is < 1024 or > 65535 || LinkNetPort == SocksPort || LinkNetPort == HttpPort)
             LinkNetPort = 10808 == SocksPort || 10808 == HttpPort ? 20808 : 10808;
         LinkNetNodeName ??= "";
+        WinDivertPresetId ??= "general";
         SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
         if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);
         PodborPacks = PodborPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();

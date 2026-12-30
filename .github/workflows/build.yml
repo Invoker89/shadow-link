@@ -145,6 +145,19 @@ jobs:
           & windows\engine\mihomo.exe -v
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Download WinDivert bundle (Flowseal zapret-win, pinned)
+        shell: pwsh
+        run: |
+          $rev = '88eb5d4a216c6d68ca3acd23a331038b52d3b889'
+          Invoke-WebRequest -Uri "https://github.com/Flowseal/zapret-discord-youtube/archive/$rev.zip" -OutFile flowseal.zip
+          Expand-Archive flowseal.zip -DestinationPath flowseal-src -Force
+          $root = (Get-ChildItem flowseal-src -Directory | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force windivert-bundle | Out-Null
+          Copy-Item "$root\bin" windivert-bundle\bin -Recurse -Force
+          Copy-Item "$root\lua" windivert-bundle\lua -Recurse -Force
+          Copy-Item "$root\lists" windivert-bundle\lists -Recurse -Force
+          Get-ChildItem windivert-bundle | Select-Object Name
+
       - name: Publish Windows app
         shell: pwsh
         run: |
@@ -157,6 +170,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\windows\app\engine | Out-Null
           Copy-Item windows\engine\ciadpi.exe dist\windows\app\engine\ciadpi.exe -Force
           Copy-Item windows\engine\mihomo.exe dist\windows\app\engine\mihomo.exe -Force
+          New-Item -ItemType Directory -Force -Path dist\windows\app\windivert | Out-Null
+          Copy-Item windivert-bundle\* dist\windows\app\windivert -Recurse -Force
+          Copy-Item windows\ShadowLink.Windows\WinDivert\* dist\windows\app\windivert -Force
           Compress-Archive -Path 'dist\windows\app\*' -DestinationPath "dist\shadow-link-$ver-windows-x64.zip" -Force
           Get-ChildItem dist | Select-Object Name, Length
 

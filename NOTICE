@@ -46,5 +46,14 @@ Third-party components:
   https://github.com/MetaCubeX/mihomo
   (Windows-сборка Link NET использует mihomo.exe v1.19.36 в engine/; исходный код — по ссылке)
 
+- Flowseal zapret-discord-youtube (MIT), Copyright (c) 2016-2026 bol-van, 2024-2026 Flowseal
+  https://github.com/Flowseal/zapret-discord-youtube
+  License: third-party/licenses/Flowseal-zapret-win-MIT.txt
+  (Windows WinDivert-режим использует winws2.exe, lua-скрипты и списки из закреплённой ревизии Flowseal/bol-van)
+
+- WinDivert (LGPL-3.0 or GPL-2.0), Copyright (c) basil00
+  https://github.com/basil00/WinDivert
+  (WinDivert.dll и WinDivert64.sys поставляются в составе WinDivert-бандла Flowseal без изменений)
+
 The GNU GPL version 3 applies to the combined work as a whole. MIT
 notices above remain valid for the respective portions.

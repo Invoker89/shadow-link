@@ -1,0 +1,14 @@
+[
+  {
+    "id": "general",
+    "title": "Универсальный (Flowseal general)",
+    "file": "preset-general.args",
+    "description": "YouTube, Discord, общий TLS/HTTP/QUIC (multisplit + fake)"
+  },
+  {
+    "id": "simple-fake",
+    "title": "Simple Fake (Flowseal)",
+    "file": "preset-simple-fake.args",
+    "description": "Fake TLS/QUIC и hostfakesplit для YouTube"
+  }
+]

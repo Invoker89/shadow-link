@@ -103,6 +103,19 @@ internal sealed class MainForm : Form
     private bool _linkNetBusy;
     private string _linkNetProbeSummary = "";
 
+    // WinDivert tab
+    private readonly WinDivertManager _winDivert = new();
+    private List<WinDivertPreset> _winDivertPresets = new();
+    private ComboBox _cmbWinDivertPreset = null!;
+    private Label _lblWinDivertPresetDesc = null!;
+    private Label _lblWinDivertStatus = null!;
+    private Button _btnWinDivertStart = null!;
+    private Button _btnWinDivertStop = null!;
+    private Button _btnWinDivertOpenLog = null!;
+    private TextBox _txtWinDivertLog = null!;
+    private System.Windows.Forms.Timer? _winDivertTimer;
+    private bool _winDivertBusy;
+
     public MainForm()
     {
         AppPaths.EnsureDirectories();
@@ -139,6 +152,10 @@ internal sealed class MainForm : Form
         _autopilotTimer = new System.Windows.Forms.Timer { Interval = 15000 };
         _autopilotTimer.Tick += async (_, _) => await AutopilotTickAsync();
         _autopilotTimer.Start();
+
+        _winDivertTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+        _winDivertTimer.Tick += (_, _) => UpdateWinDivertUi();
+        _winDivertTimer.Start();
 
         FormClosing += MainForm_FormClosing;
         Shown += (_, _) =>
@@ -255,6 +272,7 @@ internal sealed class MainForm : Form
         _tabs.TabPages.Add(BuildDpiTab());
         _tabs.TabPages.Add(BuildPodborTab());
         _tabs.TabPages.Add(BuildLinkNetTab());
+        _tabs.TabPages.Add(BuildWinDivertTab());
     }
 
     // ============================ DPI TAB ============================
@@ -1352,6 +1370,230 @@ internal sealed class MainForm : Form
         }
     }
 
+    // ============================ WINDIVERT TAB ============================
+
+    private TabPage BuildWinDivertTab()
+    {
+        var page = new TabPage("WinDivert · весь ПК") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 226));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var top = new GroupBox
+        {
+            Text = "WinDivert / winws2 — обход DPI для всех приложений Windows",
+            Dock = DockStyle.Fill, Padding = new Padding(8),
+        };
+        var info = new Label
+        {
+            Text = "Полносистемный режим: WinDivert перехватывает TCP/UDP-трафик всех программ (не только браузеров) " +
+                   "и применяет десинк winws2. Требуются права администратора (UAC). Перед запуском остановите DPI и Link NET. " +
+                   "Пресеты основаны на Flowseal/zapret-discord-youtube (MIT), bol-van/zapret (MIT) и WinDivert (LGPLv3/GPLv2).",
+            Location = new Point(12, 26), Size = new Size(1060, 54),
+            ForeColor = Color.FromArgb(70, 76, 88),
+        };
+        var lblPreset = new Label { Text = "Пресет:", Location = new Point(12, 94), AutoSize = true };
+        _cmbWinDivertPreset = new ComboBox
+        {
+            Location = new Point(76, 90), Size = new Size(360, 26), DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+        _winDivertPresets = _winDivert.LoadPresets();
+        foreach (var p in _winDivertPresets) _cmbWinDivertPreset.Items.Add(p.Title);
+        _cmbWinDivertPreset.SelectedIndexChanged += (_, _) =>
+        {
+            UpdateWinDivertPresetDescription();
+            if (!_loadingUi) CollectSettingsFromUi();
+        };
+        _lblWinDivertPresetDesc = new Label
+        {
+            Location = new Point(450, 94), Size = new Size(620, 22), AutoEllipsis = true,
+            ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        _btnWinDivertStart = new Button
+        {
+            Text = "▶  Запустить WinDivert (UAC)", Location = new Point(12, 132), Size = new Size(220, 34),
+            BackColor = Color.FromArgb(22, 163, 74), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+        };
+        _btnWinDivertStart.FlatAppearance.BorderSize = 0;
+        _btnWinDivertStart.Click += async (_, _) => await StartWinDivertAsync();
+        _btnWinDivertStop = new Button
+        {
+            Text = "■  Остановить", Location = new Point(242, 132), Size = new Size(120, 34), Enabled = false,
+        };
+        _btnWinDivertStop.Click += async (_, _) => await StopWinDivertAsync();
+        _btnWinDivertOpenLog = new Button
+        {
+            Text = "Открыть windivert.log", Location = new Point(372, 132), Size = new Size(170, 34),
+        };
+        _btnWinDivertOpenLog.Click += (_, _) => OpenExternal(_winDivert.LogPath);
+        _lblWinDivertStatus = new Label
+        {
+            Text = "Остановлен", Location = new Point(610, 132), Size = new Size(460, 24),
+            TextAlign = ContentAlignment.MiddleRight, AutoEllipsis = true,
+            ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var hint = new Label
+        {
+            Text = "WinDivert работает для всех приложений, включая те, что не используют системный прокси. " +
+                   "Не запускайте одновременно с DPI-мостом и Link NET.",
+            Location = new Point(12, 180), Size = new Size(1050, 20), ForeColor = Color.FromArgb(90, 96, 108),
+            AutoEllipsis = true,
+        };
+        top.Controls.AddRange(new Control[]
+        {
+            info, lblPreset, _cmbWinDivertPreset, _lblWinDivertPresetDesc,
+            _btnWinDivertStart, _btnWinDivertStop, _btnWinDivertOpenLog, _lblWinDivertStatus, hint,
+        });
+
+        void LayoutWinDivertTop()
+        {
+            int Sc(int v) => (int)Math.Round(v * _uiScale);
+            int x = Math.Max(Sc(12), top.ClientSize.Width - Sc(8) - Sc(460));
+            _lblWinDivertStatus.Bounds = new Rectangle(x, Sc(132), Sc(460), Sc(24));
+        }
+        top.Layout += (_, _) => LayoutWinDivertTop();
+        _layoutActions.Add(LayoutWinDivertTop);
+
+        _txtWinDivertLog = new TextBox
+        {
+            Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
+            WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle,
+        };
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_txtWinDivertLog, 0, 1);
+        page.Controls.Add(root);
+        UpdateWinDivertPresetDescription();
+        UpdateWinDivertUi();
+        return page;
+    }
+
+    private WinDivertPreset? GetSelectedWinDivertPreset()
+    {
+        if (_cmbWinDivertPreset == null || _cmbWinDivertPreset.SelectedIndex < 0 ||
+            _cmbWinDivertPreset.SelectedIndex >= _winDivertPresets.Count) return null;
+        return _winDivertPresets[_cmbWinDivertPreset.SelectedIndex];
+    }
+
+    private void UpdateWinDivertPresetDescription()
+    {
+        if (_lblWinDivertPresetDesc == null) return;
+        _lblWinDivertPresetDesc.Text = GetSelectedWinDivertPreset()?.Description ?? "";
+    }
+
+    private void UpdateWinDivertUi()
+    {
+        if (_txtWinDivertLog == null || IsDisposed || _txtWinDivertLog.IsDisposed) return;
+        var st = _winDivert.GetState();
+        bool running = st.Running;
+        _btnWinDivertStart!.Enabled = !_winDivertBusy && !running;
+        _btnWinDivertStop!.Enabled = !_winDivertBusy && running;
+        _cmbWinDivertPreset!.Enabled = !_winDivertBusy && !running;
+        if (!_winDivertBusy)
+        {
+            if (running)
+            {
+                _lblWinDivertStatus!.Text = $"Работает · PID {st.Pid}";
+                _lblWinDivertStatus.ForeColor = Color.FromArgb(21, 128, 61);
+            }
+            else
+            {
+                _lblWinDivertStatus!.Text = st.State == "error" && st.Message.Length > 0
+                    ? "Ошибка: " + st.Message
+                    : "Остановлен";
+                _lblWinDivertStatus.ForeColor = Color.FromArgb(90, 96, 108);
+            }
+        }
+        try
+        {
+            string text = "";
+            if (File.Exists(_winDivert.LogPath)) text = ReadTail(_winDivert.LogPath, 60 * 1024);
+            string errPath = _winDivert.LogPath + ".err";
+            if (File.Exists(errPath))
+            {
+                string err = ReadTail(errPath, 20 * 1024);
+                if (!string.IsNullOrWhiteSpace(err))
+                    text += (text.Length > 0 ? "\r\n" : "") + "--- stderr ---\r\n" + err;
+            }
+            if (!string.Equals(_txtWinDivertLog.Text, text, StringComparison.Ordinal))
+            {
+                bool atEnd = _txtWinDivertLog.SelectionStart >= Math.Max(0, _txtWinDivertLog.TextLength - 8);
+                _txtWinDivertLog.Text = text;
+                if (atEnd) { _txtWinDivertLog.SelectionStart = _txtWinDivertLog.TextLength; _txtWinDivertLog.ScrollToCaret(); }
+            }
+        }
+        catch { }
+    }
+
+    private async Task StartWinDivertAsync()
+    {
+        if (_winDivertBusy) return;
+        if (_winDivert.GetState().Running) return;
+        if (_running)
+        {
+            MessageBox.Show(this, "Сначала остановите DPI на вкладке «DPI · Shadow» — иначе возможен конфликт перехвата трафика.",
+                "WinDivert", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (_linkNet.IsRunning)
+        {
+            MessageBox.Show(this, "Сначала остановите Link NET на вкладке «Туннель · Link NET».",
+                "WinDivert", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        var preset = GetSelectedWinDivertPreset();
+        if (preset == null) return;
+        CollectSettingsFromUi();
+        _settings.Save();
+        _winDivertBusy = true;
+        _lblWinDivertStatus!.Text = "Запуск (подтвердите UAC)…";
+        UpdateWinDivertUi();
+        AppendLog($"WinDivert: запускаю пресет «{preset.Title}» — подтвердите запрос администратора Windows.");
+        try
+        {
+            await _winDivert.StartAsync(preset.Id, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None);
+            AppendLog("WinDivert: полносистемный обход DPI запущен для всех приложений.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("WinDivert: ошибка запуска: " + ex.Message);
+            if (!IsDisposed)
+                MessageBox.Show(this, ex.Message, "WinDivert", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _winDivertBusy = false;
+            UpdateWinDivertUi();
+        }
+    }
+
+    private async Task StopWinDivertAsync()
+    {
+        if (_winDivertBusy) return;
+        _winDivertBusy = true;
+        _lblWinDivertStatus!.Text = "Остановка…";
+        UpdateWinDivertUi();
+        try
+        {
+            bool ok = await _winDivert.StopAsync();
+            AppendLog(ok ? "WinDivert остановлен." : "WinDivert: не удалось подтвердить остановку — проверьте windivert.log.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("WinDivert: ошибка остановки: " + ex.Message);
+        }
+        finally
+        {
+            _winDivertBusy = false;
+            UpdateWinDivertUi();
+        }
+    }
+
     // ============================ SETTINGS / UI ============================
 
     private void LoadSettingsIntoUi()
@@ -1370,6 +1612,12 @@ internal sealed class MainForm : Form
             _chkAutopilot.Checked = _settings.AutopilotEnabled;
             _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
             _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
+            if (_cmbWinDivertPreset.Items.Count > 0)
+            {
+                int wdIdx = _winDivertPresets.FindIndex(p =>
+                    p.Id.Equals(_settings.WinDivertPresetId, StringComparison.OrdinalIgnoreCase));
+                _cmbWinDivertPreset.SelectedIndex = wdIdx >= 0 ? wdIdx : 0;
+            }
 
             for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
             {
@@ -1398,6 +1646,8 @@ internal sealed class MainForm : Form
         _settings.LinkNetVideoRouting = _chkLinkNetVideo.Checked;
         var linkNetNode = GetSelectedLinkNetNode();
         if (linkNetNode != null) _settings.LinkNetNodeName = linkNetNode.Name;
+        var wdPreset = GetSelectedWinDivertPreset();
+        if (wdPreset != null) _settings.WinDivertPresetId = wdPreset.Id;
         _settings.SelectedSiteLists = new List<string>();
         for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
         {
@@ -1511,6 +1761,12 @@ internal sealed class MainForm : Form
     {
         if (_running) return;
         if (!ValidatePorts(out int socksPort, out int httpPort)) return;
+        if (_winDivert.GetState().Running)
+        {
+            MessageBox.Show(this, "Сначала остановите WinDivert на вкладке «WinDivert · весь ПК».",
+                "Shadow Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(_txtCommand.Text))
         {
             MessageBox.Show(this, "Выберите стратегию или введите команду.", "Shadow Link",
@@ -2309,5 +2565,7 @@ internal sealed class MainForm : Form
         catch { }
         _dpiLogTimer?.Stop();
         _autopilotTimer?.Stop();
+        _winDivertTimer?.Stop();
+        try { _winDivert.RequestStop(); } catch { }
     }
 }
