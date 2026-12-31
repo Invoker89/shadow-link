@@ -123,6 +123,14 @@ internal sealed class MainForm : Form
     private System.Windows.Forms.Timer? _winDivertTimer;
     private bool _winDivertBusy;
 
+    // Update tab
+    private CheckBox _chkAutoUpdate = null!;
+    private Button _btnCheckUpdates = null!;
+    private Label _lblUpdateStatus = null!;
+    private ProgressBar _prgUpdate = null!;
+    private TextBox _txtUpdateLog = null!;
+    private bool _updateCheckBusy;
+
     public MainForm()
     {
         AppPaths.EnsureDirectories();
@@ -171,6 +179,16 @@ internal sealed class MainForm : Form
         _winDivertTimer = new System.Windows.Forms.Timer { Interval = 1500 };
         _winDivertTimer.Tick += (_, _) => UpdateWinDivertUi();
         _winDivertTimer.Start();
+
+        var updateStartupTimer = new System.Windows.Forms.Timer { Interval = 4000 };
+        updateStartupTimer.Tick += async (_, _) =>
+        {
+            updateStartupTimer.Stop();
+            updateStartupTimer.Dispose();
+            WindowsUpdater.CleanupOldUpdates();
+            if (_settings.AutoUpdateEnabled) await CheckForWindowsUpdateAsync(manual: false);
+        };
+        updateStartupTimer.Start();
 
         FormClosing += MainForm_FormClosing;
         Shown += (_, _) =>
@@ -288,6 +306,7 @@ internal sealed class MainForm : Form
         _tabs.TabPages.Add(BuildPodborTab());
         _tabs.TabPages.Add(BuildLinkNetTab());
         _tabs.TabPages.Add(BuildWinDivertTab());
+        _tabs.TabPages.Add(BuildUpdateTab());
     }
 
     // ============================ DPI TAB ============================
@@ -2309,6 +2328,220 @@ internal sealed class MainForm : Form
         }
     }
 
+    // ============================ UPDATE TAB ============================
+
+    private TabPage BuildUpdateTab()
+    {
+        var page = new TabPage("Обновление") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 206));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var top = new GroupBox
+        {
+            Text = "Обновление Shadow Link для Windows (GitHub Releases)",
+            Dock = DockStyle.Fill, Padding = new Padding(8),
+        };
+        var lblVersion = new Label
+        {
+            Text = $"Текущая версия: {WindowsUpdater.CurrentVersion} (Windows)",
+            Location = new Point(12, 28), AutoSize = true,
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+        };
+        _chkAutoUpdate = new CheckBox
+        {
+            Text = "Автообновление: проверять GitHub при запуске и предлагать установку",
+            Location = new Point(12, 60), AutoSize = true, Checked = true,
+        };
+        _chkAutoUpdate.CheckedChanged += (_, _) =>
+        {
+            if (_loadingUi) return;
+            CollectSettingsFromUi();
+            _settings.Save();
+        };
+        _btnCheckUpdates = new Button
+        {
+            Text = "⟳  Проверить обновления",
+            Location = new Point(12, 92), Size = new Size(200, 34),
+        };
+        _btnCheckUpdates.Click += async (_, _) => await CheckForWindowsUpdateAsync(manual: true);
+        _lblUpdateStatus = new Label
+        {
+            Text = "Проверка не выполнялась", Location = new Point(224, 92), Size = new Size(860, 34),
+            AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Color.FromArgb(90, 96, 108),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        _prgUpdate = new ProgressBar
+        {
+            Location = new Point(12, 136), Size = new Size(1072, 18), Visible = false,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        var hint = new Label
+        {
+            Text = "Архив скачивается с GitHub, проверяется по SHA-256 из SHA256SUMS.txt и устанавливается после перезапуска приложения. " +
+                   "Настройки, профили и история «Подбора» в %LOCALAPPDATA%\\ShadowLink сохраняются.",
+            Location = new Point(12, 162), Size = new Size(1072, 32),
+            ForeColor = Color.FromArgb(90, 96, 108),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        top.Controls.AddRange(new Control[]
+        {
+            lblVersion, _chkAutoUpdate, _btnCheckUpdates, _lblUpdateStatus, _prgUpdate, hint,
+        });
+
+        _txtUpdateLog = new TextBox
+        {
+            Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
+            WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle,
+        };
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_txtUpdateLog, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    private void SetUpdateStatus(string text, Color color)
+    {
+        if (_lblUpdateStatus == null || _lblUpdateStatus.IsDisposed) return;
+        _lblUpdateStatus.Text = text;
+        _lblUpdateStatus.ForeColor = color;
+    }
+
+    private void AppendUpdateLog(string message)
+    {
+        if (_txtUpdateLog == null || _txtUpdateLog.IsDisposed) return;
+        string line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
+        if (_txtUpdateLog.TextLength > 200_000)
+        {
+            _txtUpdateLog.Select(0, 40_000);
+            _txtUpdateLog.SelectedText = "";
+        }
+        _txtUpdateLog.AppendText(line);
+        _txtUpdateLog.SelectionStart = _txtUpdateLog.TextLength;
+        _txtUpdateLog.ScrollToCaret();
+    }
+
+    private async Task CheckForWindowsUpdateAsync(bool manual)
+    {
+        if (_updateCheckBusy) return;
+        _updateCheckBusy = true;
+        if (_btnCheckUpdates != null && !_btnCheckUpdates.IsDisposed) _btnCheckUpdates.Enabled = false;
+        if (_prgUpdate != null && !_prgUpdate.IsDisposed) _prgUpdate.Visible = false;
+        SetUpdateStatus("Проверка обновлений…", Color.FromArgb(180, 83, 9));
+        AppendUpdateLog("Проверка обновлений на GitHub…");
+        try
+        {
+            WindowsUpdateInfo? info;
+            try
+            {
+                info = await WindowsUpdater.CheckAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                SetUpdateStatus("Ошибка проверки: " + ex.Message, Color.FromArgb(185, 28, 28));
+                AppendUpdateLog("Ошибка проверки: " + ex.Message);
+                if (manual && !IsDisposed)
+                    MessageBox.Show(this, ex.Message, "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (info == null)
+            {
+                SetUpdateStatus($"Установлена последняя версия ({WindowsUpdater.CurrentVersion}).", Color.FromArgb(21, 128, 61));
+                AppendUpdateLog($"Обновлений нет: установлена последняя версия {WindowsUpdater.CurrentVersion}.");
+                if (manual && !IsDisposed)
+                    MessageBox.Show(this,
+                        $"Установлена последняя версия Shadow Link для Windows ({WindowsUpdater.CurrentVersion}).",
+                        "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            AppendUpdateLog($"Найдено обновление v{info.Version} (установлена {WindowsUpdater.CurrentVersion}), файл {info.AssetName}.");
+            WindowsUpdateStage stage;
+            if (WindowsUpdater.IsStagedValid(info.Version))
+            {
+                stage = WindowsUpdater.GetStage(info.Version);
+                SetUpdateStatus($"Обновление v{info.Version} уже скачано и проверено.", Color.FromArgb(21, 128, 61));
+                AppendUpdateLog($"Использую ранее скачанное и проверенное обновление v{info.Version}.");
+            }
+            else
+            {
+                var downloadAnswer = MessageBox.Show(this,
+                    $"Доступно обновление Shadow Link для Windows: v{info.Version} (установлена {WindowsUpdater.CurrentVersion}).\n\n" +
+                    $"Скачать {info.AssetName} с GitHub и установить?",
+                    "Обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (downloadAnswer != DialogResult.Yes)
+                {
+                    SetUpdateStatus("Обновление отложено.", Color.FromArgb(90, 96, 108));
+                    AppendUpdateLog($"Скачивание v{info.Version} отложено пользователем.");
+                    return;
+                }
+                if (_prgUpdate != null && !_prgUpdate.IsDisposed)
+                {
+                    _prgUpdate.Value = 0;
+                    _prgUpdate.Visible = true;
+                }
+                SetUpdateStatus($"Скачивание v{info.Version}… 0%", Color.FromArgb(180, 83, 9));
+                var progress = new Progress<int>(p => BeginInvokeSafe(() =>
+                {
+                    if (_prgUpdate == null || _prgUpdate.IsDisposed) return;
+                    int v = Math.Clamp(p, 0, 100);
+                    _prgUpdate.Value = v;
+                    _lblUpdateStatus!.Text = $"Скачивание v{info.Version}… {v}%";
+                }));
+                try
+                {
+                    stage = await WindowsUpdater.StageAsync(info, progress, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    if (_prgUpdate != null && !_prgUpdate.IsDisposed) _prgUpdate.Visible = false;
+                    SetUpdateStatus("Ошибка загрузки: " + ex.Message, Color.FromArgb(185, 28, 28));
+                    AppendUpdateLog("Ошибка загрузки: " + ex.Message);
+                    if (manual && !IsDisposed)
+                        MessageBox.Show(this, ex.Message, "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                AppendUpdateLog($"Обновление v{stage.Version} скачано, SHA-256 и версия ShadowLink.exe проверены.");
+            }
+            if (_prgUpdate != null && !_prgUpdate.IsDisposed) _prgUpdate.Visible = false;
+            SetUpdateStatus($"Обновление v{stage.Version} готово к установке.", Color.FromArgb(21, 128, 61));
+
+            var installAnswer = MessageBox.Show(this,
+                $"Обновление v{stage.Version} скачано и проверено (SHA-256).\n\n" +
+                "Установить сейчас? Приложение закроется, заменит файлы и перезапустится.",
+                "Обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (installAnswer != DialogResult.Yes)
+            {
+                SetUpdateStatus($"Обновление v{stage.Version} скачано; можно установить позже.", Color.FromArgb(90, 96, 108));
+                AppendUpdateLog("Установка отложена пользователем — обновление останется на диске.");
+                return;
+            }
+            if (!WindowsUpdater.LaunchApplyScript(stage, out string error))
+            {
+                SetUpdateStatus("Не удалось запустить установку: " + error, Color.FromArgb(185, 28, 28));
+                AppendUpdateLog("Ошибка запуска установки: " + error);
+                if (!IsDisposed)
+                    MessageBox.Show(this, error, "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            AppendUpdateLog($"Запущен помощник обновления; приложение закрывается для установки v{stage.Version}.");
+            try { _settings.Save(); } catch { }
+            Close();
+        }
+        finally
+        {
+            _updateCheckBusy = false;
+            if (_btnCheckUpdates != null && !_btnCheckUpdates.IsDisposed) _btnCheckUpdates.Enabled = true;
+            if (_prgUpdate != null && !_prgUpdate.IsDisposed) _prgUpdate.Visible = false;
+        }
+    }
+
     // ============================ SETTINGS / UI ============================
 
     private void LoadSettingsIntoUi()
@@ -2326,6 +2559,7 @@ internal sealed class MainForm : Form
             _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
             _chkAutopilot.Checked = _settings.AutopilotEnabled;
             _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+            _chkAutoUpdate.Checked = _settings.AutoUpdateEnabled;
             SetLinkNetMode(_settings.LinkNetMode);
             _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
             if (_cmbWinDivertPreset.Items.Count > 0)
@@ -2365,6 +2599,7 @@ internal sealed class MainForm : Form
         if (linkNetNode != null) _settings.LinkNetNodeName = linkNetNode.Name;
         var wdPreset = GetSelectedWinDivertPreset();
         if (wdPreset != null) _settings.WinDivertPresetId = wdPreset.Id;
+        _settings.AutoUpdateEnabled = _chkAutoUpdate.Checked;
         _settings.SelectedSiteLists = new List<string>();
         for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
         {

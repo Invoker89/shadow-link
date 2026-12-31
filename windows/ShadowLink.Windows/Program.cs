@@ -102,6 +102,7 @@ internal sealed class AppSettings
     public string LinkNetTunBypassDomains { get; set; } = "";
     public bool AutopilotEnabled { get; set; } = true;
     public string WinDivertPresetId { get; set; } = "general";
+    public bool AutoUpdateEnabled { get; set; } = true;
     public bool CrashRestorePending { get; set; }
     public bool SavedProxyEnabled { get; set; }
     public string SavedProxyServer { get; set; } = "";
