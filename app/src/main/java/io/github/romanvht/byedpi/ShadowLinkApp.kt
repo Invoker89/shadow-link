@@ -7,6 +7,7 @@ import android.net.Network
 import android.util.Log
 import androidx.core.content.edit
 import io.github.romanvht.byedpi.receiver.ServiceActionReceiver
+import io.github.romanvht.byedpi.utility.AppUpdateManager
 import java.io.File
 
 /**
@@ -57,6 +58,7 @@ class ShadowLinkApp : Application() {
             getSystemService(ConnectivityManager::class.java)
                 ?.registerDefaultNetworkCallback(networkCallback)
         }
+        runCatching { AppUpdateManager.schedulePeriodic(this) }
     }
 
     companion object {

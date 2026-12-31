@@ -54,8 +54,8 @@ android {
         minSdk = 24
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 149
-        versionName = "3.7.58"
+        versionCode = 150
+        versionName = "3.7.59"
 
         // Build stamp: shows up in diagnostics and in the log header.
         buildConfigField("String", "BUILD_STAMP", "\"$buildStamp\"")
@@ -188,6 +188,7 @@ dependencies {
     // DataStore for TG WS proxy settings
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation(project(":linknet"))
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")

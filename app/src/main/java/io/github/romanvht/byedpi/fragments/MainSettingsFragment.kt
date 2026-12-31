@@ -131,6 +131,17 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
 
+        findPreferenceNotNull<SwitchPreference>("app_auto_update_enabled")
+            .setOnPreferenceChangeListener { _, newValue ->
+                AppUpdateManager.setAutoUpdateEnabled(requireContext(), newValue as Boolean)
+                uiHandler.postDelayed({ updatePreferences() }, 100)
+                true
+            }
+        findPreferenceNotNull<Preference>("app_check_updates").setOnPreferenceClickListener {
+            AppUpdateManager.checkNow(requireActivity())
+            true
+        }
+
         findPreferenceNotNull<Preference>("version").summary =
             "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
         findPreferenceNotNull<Preference>("byedpi_version").summary = "ciadpi 17.3-max (ByeDPI 0.17.3, ba53229)"
@@ -177,6 +188,8 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         val cmdSettings = findPreferenceNotNull<Preference>("byedpi_cmd_settings")
         val proxyTest = findPreferenceNotNull<Preference>("proxy_test")
         findPreferenceNotNull<Preference>("host_profiles").summary = HostProfiles.summary(requireContext())
+        findPreferenceNotNull<Preference>("app_check_updates").summary =
+            AppUpdateManager.statusSummary(requireContext())
 
         if (cmdEnable) {
             val (cmdIp, cmdPort) = sharedPreferences?.checkIpAndPortInCmd() ?: Pair(null, null)

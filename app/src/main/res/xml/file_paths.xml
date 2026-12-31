@@ -13,4 +13,8 @@
     <external-files-path
         name="updates"
         path="Download/" />
+    <!-- Автообновление Shadow Link: скачанный APK (files/updates/). -->
+    <files-path
+        name="app_updates"
+        path="updates/" />
 </paths>

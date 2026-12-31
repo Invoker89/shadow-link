@@ -366,7 +366,14 @@ class MainActivity : BaseActivity() {
         }
 
         ShortcutUtils.update(this)
+        AppUpdateManager.onMainActivityCreated(this, intent)
         handleLaunchShortcut(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppUpdateManager.handleInstallIntent(this, intent)
     }
 
     private fun handleLaunchShortcut(intent: Intent?) {

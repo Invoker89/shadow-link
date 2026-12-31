@@ -235,6 +235,19 @@
                 android:data="https://github.com/Invoker89/shadow-link#readme" />
         </Preference>
 
+        <SwitchPreference
+            android:key="app_auto_update_enabled"
+            android:icon="@drawable/ic_autorenew"
+            android:title="@string/auto_update_title"
+            android:summary="@string/auto_update_summary"
+            android:defaultValue="true" />
+
+        <Preference
+            android:key="app_check_updates"
+            android:icon="@drawable/ic_cloud"
+            android:title="@string/check_updates_title"
+            android:summary="@string/update_never_checked" />
+
         <Preference
             android:key="version"
             android:icon="@drawable/ic_info"
