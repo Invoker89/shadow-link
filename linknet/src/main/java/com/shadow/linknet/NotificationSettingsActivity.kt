@@ -35,14 +35,14 @@ class NotificationSettingsActivity : AppCompatActivity() {
 
         fun renderPreview(details: Boolean, collapsed: Boolean) {
             val line = if (details) {
-                "Link NET VPN — AWG PROTON · NL · ↓ 1,4 МБ/с ↑ 0,2 МБ/с"
+                "🇩🇪 Германия · 185.123.45.67\nWARP · ↓ 1,4 МБ/с ↑ 0,2 МБ/с"
             } else {
-                "Link NET VPN"
+                "🇩🇪 Германия · 185.123.45.67"
             }
             preview.text = if (collapsed) {
                 "В шторке: $line. Кнопка «Отключить» — после разворота карточки."
             } else {
-                "В шторке: $line + кнопка «Отключить»."
+                "В шторке: $line\n+ кнопка «Отключить»."
             }
         }
 

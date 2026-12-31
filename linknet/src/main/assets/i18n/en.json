@@ -1363,5 +1363,6 @@
  "Рекомендация для текущей сети ({0}): {1}": "Recommended for the current network ({0}): {1}",
  "Рекомендуемое значение уже выбрано ({0})": "Recommended value is already selected ({0})",
  "Применить рекомендацию ({0})": "Apply recommendation ({0})",
- "Рекомендация для текущей сети недоступна: не удалось определить параметры сети.": "Network recommendation is unavailable: could not determine network parameters."
+ "Рекомендация для текущей сети недоступна: не удалось определить параметры сети.": "Network recommendation is unavailable: could not determine network parameters.",
+ "Показывать в шторке скорость и транспорт; адрес и страна показываются всегда при подключении": "Show speed and transport in the notification shade; address and country are always shown while connected"
 }

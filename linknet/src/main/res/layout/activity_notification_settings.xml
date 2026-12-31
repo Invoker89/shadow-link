@@ -47,7 +47,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Показывать в шторке скорость обмена и текущий регион с протоколом"
+                    android:text="Показывать в шторке скорость и транспорт; адрес и страна показываются всегда при подключении"
                     android:textColor="?attr/novaTextHint"
                     android:textSize="12sp" />
             </LinearLayout>

@@ -17489,17 +17489,26 @@ class LinkNetVpnService : OperaNativeVpnService() {
      */
     private fun buildNotificationDetails(): String {
         val clientData = ClientData(this)
-        if (!clientData.isNotificationDetailsEnabled()) return ""
         if (currentState != STATE_CONNECTED) return ""
+        val snapshot = clientData.getTunnelUiSnapshot()
+        val country = snapshot?.country?.trim().orEmpty()
+        val address = snapshot?.ipv4?.trim().orEmpty()
+            .ifBlank { snapshot?.ipv6?.trim().orEmpty() }
+            .ifBlank { activeEndpointHost.trim().trim('[', ']') }
+        val headline = CountryPresentation.connectedHeadline(this, country, address)
+
+        // Верхняя строка (флаг/страна + адрес) видна всегда при подключении;
+        // переключатель «Подробности в шторке» управляет только второй строкой
+        // с транспортом и скоростью.
+        if (!clientData.isNotificationDetailsEnabled()) return headline
         val parts = mutableListOf<String>()
         val transport = currentTransportLabel.trim()
             .ifBlank { clientData.getServiceTransport().trim() }
             .ifBlank { currentBackendLabel.trim() }
         if (transport.isNotBlank()) parts.add(transport.uppercase(Locale.ROOT))
-        val country = clientData.getTunnelUiSnapshot()?.country?.trim().orEmpty()
-        if (country.isNotBlank()) parts.add(country.uppercase(Locale.ROOT))
         if (notificationSpeedLabel.isNotBlank()) parts.add(notificationSpeedLabel)
-        return parts.joinToString("  ·  ")
+        val second = parts.joinToString("  ·  ")
+        return listOf(headline, second).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     /**
@@ -29291,6 +29300,8 @@ class LinkNetVpnService : OperaNativeVpnService() {
                                     backend = backend,
                                     transport = currentTransportLabel,
                                 )
+                                // Шапка шторки (флаг/страна + адрес) зависит от этого снимка.
+                                refreshTunnelNotification()
                             }
                             LogManager.log(
                                 "Refresh внешнего IP/региона для UI " +

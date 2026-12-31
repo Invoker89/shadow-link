@@ -4434,6 +4434,15 @@ class MainActivity : AppCompatActivity() {
                             // сессии встроенного WARP: бэкенд у них один и тот же.
                             transport = observedTransport,
                         )
+                        // Снимок обновился — просим :vpn перерисовать шапку уведомления.
+                        runCatching {
+                            ContextCompat.startForegroundService(
+                                this@MainActivity,
+                                Intent(this@MainActivity, LinkNetVpnService::class.java).apply {
+                                    action = LinkNetVpnService.ACTION_REFRESH_NOTIFICATION
+                                },
+                            )
+                        }
                     } else {
                         clientData.saveDirectUiSnapshot(
                             ipv4 = currentIpv4,
