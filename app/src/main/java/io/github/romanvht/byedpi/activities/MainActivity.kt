@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
@@ -27,7 +28,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.shadow.linknet.CrashReportPrompt
-import com.shadow.linknet.RelayBackgroundDrawable
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.databinding.ActivityMainBinding
@@ -36,6 +36,7 @@ import io.github.romanvht.byedpi.ewenloy.tgws.TgWsProxyService
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
+import io.github.romanvht.byedpi.ui.TelescopeBackdropView
 import io.github.romanvht.byedpi.utility.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +46,9 @@ import kotlin.system.exitProcess
 
 class MainActivity : BaseActivity() {
     private lateinit var binding: ActivityMainBinding
+    private lateinit var backdrop: TelescopeBackdropView
+    private lateinit var backdropContainer: FrameLayout
+    private var connectPending = false
     private var updatingModeSwitch = false
     private var tunnelState: String = "STOPPED"
     private var pendingDiagnosticsReport: String? = null
@@ -76,6 +80,8 @@ class MainActivity : BaseActivity() {
             if (it.resultCode == RESULT_OK) {
                 ServiceManager.start(this, Mode.VPN)
             } else {
+                connectPending = false
+                setBackdropState(TelescopeBackdropView.State.OFF)
                 Toast.makeText(this, R.string.vpn_permission_denied, Toast.LENGTH_SHORT).show()
                 updateStatus()
             }
@@ -184,10 +190,15 @@ class MainActivity : BaseActivity() {
             }
 
             when (val action = intent.action) {
-                STARTED_BROADCAST,
-                STOPPED_BROADCAST -> updateStatus()
+                STARTED_BROADCAST -> updateStatus()
+
+                STOPPED_BROADCAST -> {
+                    connectPending = false
+                    updateStatus()
+                }
 
                 FAILED_BROADCAST -> {
+                    connectPending = false
                     val engineError = intent.getStringExtra(ServiceManager.ENGINE_ERROR)
                     if (!engineError.isNullOrBlank() && !isFinishing && !isDestroyed) {
                         AlertDialog.Builder(this@MainActivity)
@@ -233,9 +244,31 @@ class MainActivity : BaseActivity() {
         ServiceManager.refresh(this)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        // Единый HUD-фон «Теневой ретранслятор» для DPI · Shadow и перехода в туннель.
-        binding.root.background = RelayBackgroundDrawable(this)
+        backdrop = TelescopeBackdropView(this)
+        val container = FrameLayout(this)
+        backdropContainer = container
+        container.addView(
+            backdrop,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        container.addView(
+            binding.root,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        setContentView(container)
+        binding.root.background = null
+        backdrop.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ot - ob) {
+                backdrop.post { alignMoonOverlay() }
+            }
+        }
+        container.post { alignMoonOverlay() }
         setupToolbar()
         if (savedInstanceState == null) {
             val onboardingLaunched = OnboardingActivity.maybeLaunch(this)
@@ -297,8 +330,19 @@ class MainActivity : BaseActivity() {
             try {
                 val (status, _) = appStatus
                 when (status) {
-                    AppStatus.Halted -> start()
-                    AppStatus.Running -> stop()
+                    AppStatus.Halted -> {
+                        if (!TestService.isRunning) {
+                            connectPending = true
+                            setBackdropState(TelescopeBackdropView.State.CONNECTING)
+                        }
+                        start()
+                    }
+
+                    AppStatus.Running -> {
+                        connectPending = false
+                        setBackdropState(TelescopeBackdropView.State.OFF)
+                        stop()
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Button click error", e)
@@ -428,6 +472,8 @@ class MainActivity : BaseActivity() {
         NetworkProfileUtils.applyForCurrentNetwork(applicationContext)
         updateModeSwitch()
         ServiceManager.refresh(this)
+        backdrop.startAnimation()
+        alignMoonOverlay()
         updateStatus()
         updateStrategyButton()
         if (!ShadowLinkMode.isTunnel(this)) {
@@ -469,6 +515,8 @@ class MainActivity : BaseActivity() {
         val dpiVisibility = if (tunnel) View.GONE else View.VISIBLE
         findViewById<View>(R.id.bottom_buttons)?.visibility = dpiVisibility
         findViewById<View>(R.id.dpi_controls_scroll)?.visibility = dpiVisibility
+        findViewById<View>(R.id.moon_button_wrap)?.visibility = dpiVisibility
+        findViewById<View>(R.id.dpi_status_wrap)?.visibility = dpiVisibility
         binding.tunnelPanel.visibility = if (tunnel) View.VISIBLE else View.GONE
         if (tunnel) {
             binding.strategyButton.visibility = View.GONE
@@ -526,6 +574,7 @@ class MainActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (::backdrop.isInitialized) backdrop.stopAnimation()
     }
 
     override fun onDestroy() {
@@ -780,12 +829,14 @@ class MainActivity : BaseActivity() {
     }
 
     private fun updateStatus() {
-        val hudPanel = android.graphics.Color.parseColor("#101724")
+        val hudMoonGlass = android.graphics.Color.argb(31, 7, 13, 26)
         val hudMint = android.graphics.Color.parseColor("#4AE3A0")
         val hudCyan = android.graphics.Color.parseColor("#5CE0FF")
         val hudDanger = android.graphics.Color.parseColor("#FF6B7A")
         if (ShadowLinkMode.isTunnel(this)) {
-            binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+            connectPending = false
+            setBackdropState(TelescopeBackdropView.State.OFF)
+            binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
             binding.statusButtonCard.setStrokeColor(hudCyan)
             binding.statusButtonIcon.setColorFilter(hudCyan)
             binding.statusText.setText(R.string.mode_tunnel_status)
@@ -805,7 +856,11 @@ class MainActivity : BaseActivity() {
 
         when (status) {
             AppStatus.Halted -> {
-                binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+                setBackdropState(
+                    if (connectPending) TelescopeBackdropView.State.CONNECTING
+                    else TelescopeBackdropView.State.OFF
+                )
+                binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
                 binding.statusButtonCard.setStrokeColor(hudDanger)
                 binding.statusButtonIcon.setColorFilter(hudDanger)
 
@@ -822,7 +877,9 @@ class MainActivity : BaseActivity() {
             }
 
             AppStatus.Running -> {
-                binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+                connectPending = false
+                setBackdropState(TelescopeBackdropView.State.CONNECTED)
+                binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
                 binding.statusButtonCard.setStrokeColor(hudMint)
                 binding.statusButtonIcon.setColorFilter(hudMint)
 
@@ -838,6 +895,38 @@ class MainActivity : BaseActivity() {
                 styleStatusGlow(hudMint, hudMint)
             }
         }
+    }
+
+    private fun setBackdropState(state: TelescopeBackdropView.State) {
+        if (::backdrop.isInitialized) backdrop.setState(state)
+    }
+
+    /**
+     * Совмещает плитку включения с диском Луны на фоне: фон масштабируется по
+     * ширине экрана, а разметка задаёт кнопку в dp, поэтому на разных экранах
+     * центры могут расходиться. Сдвигаем оверлей к центру Луны (822, 480) в
+     * дизайн-координатах 1080×2400.
+     */
+    private fun alignMoonOverlay() {
+        if (!::backdrop.isInitialized || !::binding.isInitialized) return
+        val buttonWrap = findViewById<View>(R.id.moon_button_wrap) ?: return
+        val sceneW = backdrop.width.toFloat()
+        val sceneH = backdrop.height.toFloat()
+        if (sceneW <= 0f || sceneH <= 0f || buttonWrap.width == 0 || sceneW > sceneH) return
+        var cx = buttonWrap.left + buttonWrap.width / 2f
+        var cy = buttonWrap.top + buttonWrap.height / 2f
+        var parent = buttonWrap.parent
+        while (parent is View && parent !== backdropContainer) {
+            cx += parent.left
+            cy += parent.top
+            parent = parent.parent
+        }
+        val scale = maxOf(sceneW / 1080f, sceneH / 2400f)
+        val tx = (sceneW - 1080f * scale) / 2f
+        val dx = tx + 822f * scale - cx
+        val dy = 480f * scale - cy
+        buttonWrap.translationX = dx
+        buttonWrap.translationY = dy
     }
 
     private fun updateStrategyButton() {
