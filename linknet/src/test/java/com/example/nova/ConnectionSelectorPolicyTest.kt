@@ -22,11 +22,11 @@ class ConnectionSelectorPolicyTest {
         // Порядок кода, а не разметки: masque третий. Разъедется — сломается и
         // главный экран, и настройки, каждый по-своему.
         assertEquals(
-            listOf("auto", "nova", "ru", "masque", "opera", "proton", "tor", "dns"),
+            listOf("auto", "nova", "ru", "tor", "masque", "opera", "proton", "dns"),
             ConnectionSelectorPolicy.ORDER,
         )
         assertEquals(
-            listOf("AUTO", "NOVA", "WARP", "MASQUE", "OPERA", "PROTON", "TOR", "WHITE"),
+            listOf("AUTO", "NOVA", "WARP", "TOR", "MASQUE", "OPERA", "PROTON", "WHITE"),
             ConnectionSelectorPolicy.LABELS,
         )
     }
@@ -52,7 +52,7 @@ class ConnectionSelectorPolicyTest {
     fun `rows cover every button exactly once`() {
         assertEquals(ConnectionSelectorPolicy.SIZE, ConnectionSelectorPolicy.ROWS.sum())
         assertTrue(ConnectionSelectorPolicy.ROWS.all { it > 0 })
-        assertEquals(3, ConnectionSelectorPolicy.ROWS.size)
+        assertEquals(2, ConnectionSelectorPolicy.ROWS.size)
     }
 
     @Test

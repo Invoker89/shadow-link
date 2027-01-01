@@ -413,11 +413,12 @@
         поэтому совпадение имён никого не путает — `findViewById` ищет в дереве
         своего экрана.
 
-        Три смысловые полосы вместо прокручиваемой ленты: сначала всё, что идёт
-        через Cloudflare, потом зарубежные VPN, потом Tor. Разбиение задаёт
-        `ConnectionSelectorPolicy.ROWS`, а не разметка, — оно смысловое, и по
-        ширине его не восстановить. Прокрутка убрана намеренно: скрытая за краем
-        кнопка читается как отсутствующая.
+        Два ровных ряда по четыре кнопки: в первом «Авто», NOVA, WARP и TOR,
+        во втором — MASQUE, OPERA, PROTON и WHITE. Разбиение задаёт
+        `ConnectionSelectorPolicy.ROWS`, а не разметка; порядок кнопок в
+        разметке совпадает с `ConnectionSelectorPolicy.BUTTON_IDS`.
+        Прокрутка убрана намеренно: скрытая за краем кнопка читается как
+        отсутствующая.
 
         Все шесть кнопок обязаны остаться **прямыми** детьми одной группы.
         `RadioGroup` следит за взаимным исключением только у прямых детей, а
@@ -475,6 +476,11 @@
                 android:text="WARP" />
 
             <RadioButton
+                android:id="@+id/rb_exit_tor"
+                style="@style/LinkNetMainRegionChip"
+                android:text="TOR" />
+
+            <RadioButton
                 android:id="@+id/rb_exit_masque"
                 style="@style/LinkNetMainRegionChip"
                 android:text="MASQUE" />
@@ -499,11 +505,6 @@
                 android:src="@drawable/ic_proton_refresh"
                 android:tint="#FFFFFF"
                 android:visibility="gone" />
-
-            <RadioButton
-                android:id="@+id/rb_exit_tor"
-                style="@style/LinkNetMainRegionChip"
-                android:text="TOR" />
 
             <RadioButton
                 android:id="@+id/rb_exit_dns"

@@ -2564,7 +2564,7 @@ class MainActivity : AppCompatActivity() {
         if (button.visibility != visibility) {
             button.visibility = visibility
             (mainRegionGroup as? FlowRadioGroup)?.rowPlan =
-                if (visible) listOf(3, 4, 2) else ConnectionSelectorPolicy.ROWS
+                if (visible) listOf(4, 5) else ConnectionSelectorPolicy.ROWS
         }
         val enabled = !protonRefreshPending && !ProtonProfileManager.isRunning()
         if (button.isEnabled != enabled) {

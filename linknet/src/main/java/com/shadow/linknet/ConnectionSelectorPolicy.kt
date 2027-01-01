@@ -34,42 +34,41 @@ object ConnectionSelectorPolicy {
     /**
      * Значения кнопок в порядке кнопок.
      *
-     * `masque` стоит третьим намеренно — так он и лежит в `protocolButtons`.
-     * `opera` заменил пару `eu`/`us`: это одна кнопка на один транспорт.
-     * `nova` стоит сразу после `auto` (владелец 2026-11-12): «Авто» пробует её первой
-     * (`AUTO_MODE_ORDER`). Позиционных разборов кнопок больше нет:
-     * `SettingsActivity.configureRegionSelector` ищет кнопку по значению через
-     * [indexOf], так что вставка в середину ничего не переименовывает.
+     * Владелец 2026-12-02: TOR стоит в одном ряду с WARP, WHITE — в одном ряду
+     * с PROTON. Поэтому порядок кнопок: AUTO, NOVA, WARP, TOR | MASQUE, OPERA,
+     * PROTON, WHITE. Строки задаёт [ROWS], а приоритет «Авто» — отдельный
+     * [AUTO_MODE_ORDER] и от визуального порядка не зависит.
+     * Позиционных разборов кнопок нет: экраны ищут кнопку по значению через
+     * [indexOf], так что перестановка в середине ничего не переименовывает.
      */
-    val ORDER: List<String> = listOf("auto", "nova", "ru", "masque", "opera", "proton", "tor", "dns")
+    val ORDER: List<String> = listOf("auto", "nova", "ru", "tor", "masque", "opera", "proton", "dns")
 
     /** Подписи в том же порядке. `ru` — это WARP, и это не опечатка. */
-    val LABELS: List<String> = listOf("AUTO", "NOVA", "WARP", "MASQUE", "OPERA", "PROTON", "TOR", WHITE_NAME)
+    val LABELS: List<String> = listOf("AUTO", "NOVA", "WARP", "TOR", "MASQUE", "OPERA", "PROTON", WHITE_NAME)
 
     /**
      * Разбиение на строки: сколько кнопок в каждой.
      *
-     * Три смысловые полосы вместо одной прокручиваемой ленты — требование
-     * владельца, и оно же читается лучше: скрытая за краем кнопка выглядит как
-     * отсутствующая.
+     * Два ровных ряда по четыре кнопки (решение владельца 2026-12-02):
      *
-     * * строка 1 — «Авто», список Link NET и то, что работает через Cloudflare (WARP);
-     * * строка 2 — MASQUE и зарубежные VPN (Opera, Proton);
-     * * строка 3 — то, что везут чужие сети и чужие резолверы: Tor и DNS.
+     * * строка 1 — «Авто», NOVA, WARP и TOR (то, что работает через Cloudflare
+     *   и чужие сети);
+     * * строка 2 — MASQUE, OPERA, PROTON и WHITE (DNS-туннель).
      *
      * Сумма обязана равняться [SIZE]; за этим следит тест.
      */
-    val ROWS: List<Int> = listOf(3, 3, 2)
+    val ROWS: List<Int> = listOf(4, 4)
 
     /** Сколько кнопок обязано быть в группе. Меньше — селектор не настраивается. */
     val SIZE: Int get() = ORDER.size
 
     /**
-     * Порядок режимов «Авто» = порядок кнопок без самой «Авто» (владелец 2026-11-14):
-     * NOVA > WARP (`ru`, «Cloudflare AWG») > MASQUE > OPERA > PROTON > TOR > DNS. Так же называется
-     * и так же устроено `AUTO_MODE_ORDER` у Link NET PC.
+     * Порядок режимов «Авто» (приоритет владельца, не визуальный порядок чипов):
+     * NOVA > WARP (`ru`, «Cloudflare AWG») > MASQUE > OPERA > PROTON > TOR > DNS.
+     * Так же называется и так же устроено `AUTO_MODE_ORDER` у Link NET PC.
      */
-    val AUTO_MODE_ORDER: List<String> get() = ORDER.drop(1)
+    val AUTO_MODE_ORDER: List<String> =
+        listOf("nova", "ru", "masque", "opera", "proton", "tor", "dns")
 
     /**
      * Порядок «Авто» при включённом стелс-пресете: сначала незаметные
@@ -556,10 +555,10 @@ object ConnectionSelectorPolicy {
         R.id.rb_exit_auto,
         R.id.rb_exit_nova,
         R.id.rb_exit_ru,
+        R.id.rb_exit_tor,
         R.id.rb_exit_masque,
         R.id.rb_exit_opera,
         R.id.rb_exit_proton,
-        R.id.rb_exit_tor,
         R.id.rb_exit_dns,
     )
 }

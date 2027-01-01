@@ -208,10 +208,10 @@
                         android:buttonTint="?attr/novaAccent"/>
 
                     <RadioButton
-                        android:id="@+id/rb_exit_opera"
+                        android:id="@+id/rb_exit_tor"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="OPERA"
+                        android:text="TOR"
                         android:textColor="?attr/novaTextTitle"
                         android:textSize="11sp"
                         android:paddingStart="0dp"
@@ -234,10 +234,10 @@
                         android:buttonTint="?attr/novaAccent"/>
 
                     <RadioButton
-                        android:id="@+id/rb_exit_proton"
+                        android:id="@+id/rb_exit_opera"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PROTON"
+                        android:text="OPERA"
                         android:textColor="?attr/novaTextTitle"
                         android:textSize="11sp"
                         android:paddingStart="0dp"
@@ -247,10 +247,10 @@
                         android:buttonTint="?attr/novaAccent"/>
 
                     <RadioButton
-                        android:id="@+id/rb_exit_tor"
+                        android:id="@+id/rb_exit_proton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TOR"
+                        android:text="PROTON"
                         android:textColor="?attr/novaTextTitle"
                         android:textSize="11sp"
                         android:paddingStart="0dp"
