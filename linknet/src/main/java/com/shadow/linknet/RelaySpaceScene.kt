@@ -300,31 +300,31 @@ internal class RelaySpaceScene(
 
     private fun drawPlanet(c: Canvas, w: Float, h: Float, rng: Random) {
         val kind = when (planetKey) {
-            "nova" -> "saturn"
-            "ru" -> "jupiter"
-            "masque" -> "neptune"
-            "opera" -> "mars"
-            "proton" -> "uranus"
-            "tor" -> "pluto"
-            "dns" -> "mercury"
-            else -> "earth"
+            nova -> saturn
+            ru -> jupiter
+            masque -> neptune
+            opera -> mars
+            proton -> uranus
+            tor -> pluto
+            dns -> mercury
+            else -> earth
         }
         val cx = w * 0.80f
         val cy = h * 0.205f
         val r = when (kind) {
-            "saturn" -> w * 0.255f
-            "uranus" -> w * 0.275f
-            "jupiter", "earth" -> w * 0.315f
+            saturn -> w * 0.255f
+            uranus -> w * 0.275f
+            jupiter, earth -> w * 0.315f
             else -> w * 0.325f
         }
 
         val glowRgb = when (kind) {
-            "earth" -> intArrayOf(90, 160, 235)
-            "neptune" -> intArrayOf(70, 130, 255)
-            "uranus" -> intArrayOf(140, 228, 236)
-            "mars" -> intArrayOf(224, 126, 86)
-            "jupiter" -> intArrayOf(224, 178, 130)
-            "saturn" -> intArrayOf(226, 204, 154)
+            earth -> intArrayOf(90, 160, 235)
+            neptune -> intArrayOf(70, 130, 255)
+            uranus -> intArrayOf(140, 228, 236)
+            mars -> intArrayOf(224, 126, 86)
+            jupiter -> intArrayOf(224, 178, 130)
+            saturn -> intArrayOf(226, 204, 154)
             else -> null
         }
         if (glowRgb != null) {
@@ -343,42 +343,42 @@ internal class RelaySpaceScene(
             c.drawCircle(cx, cy, r * 1.18f, glow)
         }
 
-        if (kind == "saturn" || kind == "uranus") drawRing(c, cx, cy, r, kind)
+        if (kind == saturn || kind == uranus) drawRing(c, cx, cy, r, kind)
 
-        val circle = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
-        c.save()
-        c.clipPath(circle)
-        drawSurface(c, cx, cy, r, kind, rng)
-        drawShading(c, cx, cy, r)
-        c.restore()
+        // Планета рендерится процедурно попиксельно (сфера, текстура, свет)
+        // и кэшируется в bitmap: см. RelayPlanetRenderer.
+        val renderSize = if (width >= 1440) 512 else 384
+        val planet = RelayPlanetRenderer.render(kind, renderSize)
+        if (!planet.isRecycled) {
+            c.drawBitmap(
+                planet,
+                null,
+                RectF(cx - r, cy - r, cx + r, cy + r),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+        }
 
-        if (kind == "saturn" || kind == "uranus") {
+        if (kind == saturn || kind == uranus) {
             c.save()
             // Передняя половина кольца — только ниже центра планеты.
             c.clipRect(0f, cy, w, h)
             drawRing(c, cx, cy, r, kind)
             c.restore()
         }
-
-        // Тонкий светлый серп на освещённой стороне.
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.2f * density
-            color = Color.argb(82, 255, 255, 255)
-        }
-        c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), 168f, 118f, false, rim)
     }
 
     private fun drawRing(c: Canvas, cx: Float, cy: Float, r: Float, kind: String) {
         c.save()
-        if (kind == "saturn") {
+        if (kind == saturn) {
             c.rotate(-17f, cx, cy)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
             val rings = arrayOf(
-                floatArrayOf(1.94f, 0.115f, 155f, 216f, 192f, 144f),
-                floatArrayOf(1.78f, 0.070f, 195f, 236f, 216f, 174f),
-                floatArrayOf(1.58f, 0.050f, 100f, 202f, 178f, 130f),
-                floatArrayOf(1.40f, 0.045f, 155f, 198f, 172f, 124f),
+                floatArrayOf(1.98f, 0.10f, 120f, 202f, 178f, 134f),
+                floatArrayOf(1.86f, 0.10f, 175f, 226f, 204f, 160f),
+                floatArrayOf(1.75f, 0.15f, 200f, 238f, 220f, 180f),
+                floatArrayOf(1.60f, 0.06f, 85f, 206f, 182f, 140f),
+                floatArrayOf(1.49f, 0.08f, 120f, 224f, 200f, 156f),
+                floatArrayOf(1.36f, 0.05f, 95f, 198f, 174f, 130f),
             )
             for (ring in rings) {
                 val rx = r * ring[0]
@@ -389,198 +389,34 @@ internal class RelaySpaceScene(
             }
             val gap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = r * 0.03f
-                color = Color.argb(140, 24, 22, 20)
+                strokeWidth = r * 0.028f
+                color = Color.argb(170, 18, 16, 14)
             }
-            c.drawOval(RectF(cx - r * 1.67f, cy - r * 0.50f, cx + r * 1.67f, cy + r * 0.50f), gap)
+            c.drawOval(RectF(cx - r * 1.665f, cy - r * 0.50f, cx + r * 1.665f, cy + r * 0.50f), gap)
+            p.strokeWidth = r * 0.014f
+            p.color = Color.argb(140, 244, 232, 204)
+            c.drawOval(RectF(cx - r * 2.03f, cy - r * 0.61f, cx + r * 2.03f, cy + r * 0.61f), p)
         } else {
-            c.rotate(8f, cx, cy)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = r * 0.035f
-                color = Color.argb(112, 176, 232, 238)
+            // Уран: тонкое плоское кольцо (а не «торчком»), чуть наклонённое.
+            c.rotate(-14f, cx, cy)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+            val rings = arrayOf(
+                floatArrayOf(1.62f, 0.020f, 92f),
+                floatArrayOf(1.48f, 0.016f, 64f),
+                floatArrayOf(1.34f, 0.012f, 44f),
+            )
+            for (ring in rings) {
+                val rx = r * ring[0]
+                val ry = rx * 0.28f
+                p.strokeWidth = r * ring[1]
+                p.color = Color.argb(ring[2].toInt(), 182, 234, 240)
+                c.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), p)
             }
-            c.drawOval(RectF(cx - r * 0.34f, cy - r * 1.66f, cx + r * 0.34f, cy + r * 1.66f), p)
-            p.strokeWidth = r * 0.02f
-            p.color = Color.argb(64, 200, 240, 244)
-            c.drawOval(RectF(cx - r * 0.28f, cy - r * 1.55f, cx + r * 0.28f, cy + r * 1.55f), p)
         }
         c.restore()
     }
-
-    private fun drawSurface(c: Canvas, cx: Float, cy: Float, r: Float, kind: String, rng: Random) {
-        val base = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, cy - r, 0f, cy + r,
-                when (kind) {
-                    "earth" -> intArrayOf(0xFF2C6DB0.toInt(), 0xFF1F4C86.toInt(), 0xFF173B6A.toInt())
-                    "saturn" -> intArrayOf(0xFFE8D5A8.toInt(), 0xFFD2B988.toInt(), 0xFFE0C692.toInt(), 0xFFBFA271.toInt(), 0xFFD4BA86.toInt())
-                    "jupiter" -> intArrayOf(0xFFE4D0B0.toInt(), 0xFFC69A70.toInt(), 0xFFE9D9BE.toInt(), 0xFFA97854.toInt(), 0xFFE0C39A.toInt(), 0xFFC18A62.toInt(), 0xFFEADBC2.toInt(), 0xFF9F7150.toInt(), 0xFFD8B68A.toInt())
-                    "neptune" -> intArrayOf(0xFF2E63C8.toInt(), 0xFF1E4696.toInt(), 0xFF2A58B6.toInt(), 0xFF173A84.toInt())
-                    "mars" -> intArrayOf(0xFFD08258.toInt(), 0xFFB5603C.toInt(), 0xFFC97650.toInt(), 0xFF9C5236.toInt())
-                    "uranus" -> intArrayOf(0xFFA8E2E6.toInt(), 0xFF7EC8D2.toInt(), 0xFF96D8DE.toInt(), 0xFF6DB8C4.toInt())
-                    "pluto" -> intArrayOf(0xFFB7A696.toInt(), 0xFF8E7C70.toInt(), 0xFFA89688.toInt(), 0xFF77675E.toInt())
-                    else -> intArrayOf(0xFFA6A29C.toInt(), 0xFF807D79.toInt(), 0xFF93908B.toInt(), 0xFF6B6966.toInt())
-                },
-                null,
-                Shader.TileMode.CLAMP,
-            )
-        }
-        c.drawCircle(cx, cy, r, base)
-
-        when (kind) {
-            "earth" -> {
-                val land = Paint(Paint.ANTI_ALIAS_FLAG)
-                val greens = intArrayOf(0xFF3F7A52.toInt(), 0xFF4E8A5E.toInt(), 0xFF6C7E50.toInt(), 0xFF8C7A55.toInt())
-                for (i in 0 until 9) {
-                    val px = cx + (rng.nextFloat() * 2f - 1f) * r * 0.8f
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.75f
-                    val rw = r * (0.18f + rng.nextFloat() * 0.34f)
-                    val rh = r * (0.12f + rng.nextFloat() * 0.25f)
-                    land.color = greens[i % greens.size]
-                    land.alpha = 205
-                    c.drawOval(RectF(px - rw, py - rh, px + rw, py + rh), land)
-                }
-                // Облака.
-                val cloud = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-                for (i in 0 until 10) {
-                    cloud.color = Color.argb(85 + rng.nextInt(55), 240, 246, 255)
-                    cloud.strokeWidth = r * (0.025f + rng.nextFloat() * 0.04f)
-                    val px = cx + (rng.nextFloat() * 2f - 1f) * r * 0.85f
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.8f
-                    val rw = r * (0.16f + rng.nextFloat() * 0.28f)
-                    val rh = r * (0.04f + rng.nextFloat() * 0.05f)
-                    c.drawArc(RectF(px - rw, py - rh, px + rw, py + rh), rng.nextFloat() * 120f, 110f + rng.nextFloat() * 130f, false, cloud)
-                }
-                val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 238, 245, 252) }
-                c.drawOval(RectF(cx - r * 0.62f, cy - r * 1.06f, cx + r * 0.62f, cy - r * 0.72f), cap)
-                c.drawOval(RectF(cx - r * 0.58f, cy + r * 0.76f, cx + r * 0.58f, cy + r * 1.05f), cap)
-            }
-            "saturn" -> {
-                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(34, 92, 72, 40) }
-                for (i in 0 until 6) {
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.8f
-                    val rh = r * (0.03f + rng.nextFloat() * 0.05f)
-                    c.drawOval(RectF(cx - r * 1.2f, py - rh, cx + r * 1.2f, py + rh), band)
-                }
-            }
-            "jupiter" -> {
-                // Волнистые полосы и Большое красное пятно.
-                val band = Paint(Paint.ANTI_ALIAS_FLAG)
-                for (i in 0 until 11) {
-                    val py = cy - r + (i + 0.5f) / 11f * 2f * r
-                    band.color = if (i % 2 == 0) Color.argb(34, 255, 238, 212) else Color.argb(30, 96, 60, 40)
-                    val rh = r * (0.025f + rng.nextFloat() * 0.035f)
-                    c.drawOval(RectF(cx - r * 1.15f, py - rh, cx + r * 1.15f, py + rh), band)
-                }
-                val spot = Paint(Paint.ANTI_ALIAS_FLAG)
-                val sx = cx + r * 0.30f
-                val sy = cy + r * 0.30f
-                spot.shader = RadialGradient(
-                    sx, sy, r * 0.24f,
-                    intArrayOf(Color.argb(225, 188, 92, 62), Color.argb(170, 160, 70, 50), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.62f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                c.drawOval(RectF(sx - r * 0.24f, sy - r * 0.13f, sx + r * 0.24f, sy + r * 0.13f), spot)
-            }
-            "neptune" -> {
-                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 140, 190, 255) }
-                for (i in 0 until 5) {
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.75f
-                    val rh = r * (0.025f + rng.nextFloat() * 0.04f)
-                    c.drawOval(RectF(cx - r * 1.1f, py - rh, cx + r * 1.1f, py + rh), band)
-                }
-                val streak = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 190, 220, 255) }
-                c.save()
-                c.rotate(-16f, cx, cy)
-                c.drawOval(RectF(cx - r * 0.55f, cy - r * 0.20f, cx + r * 0.35f, cy - r * 0.10f), streak)
-                c.restore()
-            }
-            "mars" -> {
-                val patch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(84, 92, 46, 34) }
-                for (i in 0 until 6) {
-                    val px = cx + (rng.nextFloat() * 2f - 1f) * r * 0.65f
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.6f
-                    val rw = r * (0.12f + rng.nextFloat() * 0.24f)
-                    val rh = r * (0.08f + rng.nextFloat() * 0.16f)
-                    c.drawOval(RectF(px - rw, py - rh, px + rw, py + rh), patch)
-                }
-                val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(205, 240, 236, 230) }
-                c.drawOval(RectF(cx - r * 0.42f, cy - r * 1.04f, cx + r * 0.42f, cy - r * 0.78f), cap)
-            }
-            "uranus" -> {
-                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(26, 255, 255, 255) }
-                for (i in 0 until 4) {
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.65f
-                    val rh = r * (0.025f + rng.nextFloat() * 0.03f)
-                    c.drawOval(RectF(cx - r * 1.05f, py - rh, cx + r * 1.05f, py + rh), band)
-                }
-            }
-            "pluto" -> {
-                val heart = Paint(Paint.ANTI_ALIAS_FLAG)
-                for (i in 0 until 5) {
-                    heart.color = Color.argb(38, 70, 58, 52)
-                    val px = cx + (rng.nextFloat() * 2f - 1f) * r * 0.6f
-                    val py = cy + (rng.nextFloat() * 2f - 1f) * r * 0.6f
-                    val rw = r * (0.14f + rng.nextFloat() * 0.2f)
-                    val rh = r * (0.1f + rng.nextFloat() * 0.15f)
-                    c.drawOval(RectF(px - rw, py - rh, px + rw, py + rh), heart)
-                }
-                val light = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 226, 214, 200) }
-                c.drawOval(RectF(cx - r * 0.42f, cy - r * 0.05f, cx + r * 0.08f, cy + r * 0.42f), light)
-                c.drawOval(RectF(cx - r * 0.10f, cy - r * 0.02f, cx + r * 0.42f, cy + r * 0.40f), light)
-            }
-            else -> {
-                // Меркурий: кратеры с тёмным дном и светлым краем.
-                val crater = Paint(Paint.ANTI_ALIAS_FLAG)
-                val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-                for (i in 0 until 42) {
-                    val angle = rng.nextFloat() * 6.2832f
-                    val dist = rng.nextFloat().pow(0.65f) * r * 0.9f
-                    val px = cx + kotlin.math.cos(angle) * dist
-                    val py = cy + kotlin.math.sin(angle) * dist
-                    val cr = r * (0.035f + rng.nextFloat() * 0.09f)
-                    crater.color = Color.argb(55 + rng.nextInt(55), 48, 46, 46)
-                    c.drawCircle(px, py, cr, crater)
-                    rim.strokeWidth = maxOf(1f, cr * 0.22f)
-                    rim.color = Color.argb(75 + rng.nextInt(60), 218, 216, 212)
-                    c.drawArc(RectF(px - cr, py - cr, px + cr, py + cr), 190f + rng.nextFloat() * 30f, 120f + rng.nextFloat() * 30f, false, rim)
-                }
-            }
-        }
-    }
-
-    private fun drawShading(c: Canvas, cx: Float, cy: Float, r: Float) {
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx - r * 0.38f, cy - r * 0.38f, r * 1.62f,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb(24, 0, 0, 0),
-                    Color.argb(120, 0, 0, 8),
-                    Color.argb(214, 0, 0, 6),
-                ),
-                floatArrayOf(0f, 0.48f, 0.82f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        c.drawCircle(cx, cy, r, shadow)
-        val light = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx - r * 0.44f, cy - r * 0.44f, r * 0.85f,
-                intArrayOf(
-                    Color.argb(44, 255, 255, 255),
-                    Color.argb(13, 255, 255, 255),
-                    Color.TRANSPARENT,
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        c.drawCircle(cx, cy, r, light)
-    }
 }
+
 
 /** Общий кэш статического слоя: один bitmap на текущий размер и планету. */
 internal object RelaySpaceCache {
