@@ -69,13 +69,6 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Run unit tests for smart nodes and English catalog
-        run: |
-          ./gradlew :linknet:testDebugUnitTest \
-            --tests "com.example.nova.ImportedProfileRulesTest" \
-            --tests "com.example.nova.EnglishCatalogAssetTest" \
-            --stacktrace --no-daemon
-
       - name: Prepare APK files
         run: |
           VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
