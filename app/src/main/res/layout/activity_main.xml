@@ -80,8 +80,8 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Кнопка включения — это Луна: прозрачная плитка-область нажатия,
-             а символ питания растянут почти на весь лунный диск (см. alignMoonOverlay) -->
+        <!-- Кнопка включения — это Луна: прозрачная плитка поверх диска,
+             символ питания по центру (без круглого затемнения и без ободка) -->
         <FrameLayout
             android:id="@+id/moon_button_wrap"
             android:layout_width="152dp"
@@ -89,9 +89,7 @@
             android:layout_alignParentTop="true"
             android:layout_alignParentEnd="true"
             android:layout_marginTop="24dp"
-            android:layout_marginEnd="18dp"
-            android:clipChildren="false"
-            android:clipToPadding="false">
+            android:layout_marginEnd="18dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/status_button_card"
@@ -105,16 +103,18 @@
                 app:cardCornerRadius="76dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@android:color/transparent"
-                app:strokeWidth="0dp" />
+                app:strokeWidth="0dp">
 
-            <ImageView
-                android:id="@+id/status_button_icon"
-                android:layout_width="204dp"
-                android:layout_height="204dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/vpn_connect"
-                android:src="@drawable/ic_power"
-                app:tint="@color/shadow_cyan" />
+                <ImageView
+                    android:id="@+id/status_button_icon"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/vpn_connect"
+                    android:src="@drawable/ic_power"
+                    app:tint="@color/shadow_cyan" />
+
+            </com.google.android.material.card.MaterialCardView>
         </FrameLayout>
 
         <!-- Статус, адрес и стратегия — по центру промежутка между Луной и тарелкой -->

@@ -942,20 +942,6 @@ class MainActivity : BaseActivity() {
         val dy = 480f * scale - cy
         buttonWrap.translationX = dx
         buttonWrap.translationY = dy
-
-        // Символ питания растягивается почти на весь лунный диск (≈88% диаметра).
-        // В ic_power круг занимает 18 из 24 единиц вьюпорта (0.75), а диаметр Луны
-        // в дизайн-координатах 480 из 1080 ширины сцены: 0.88 * 480 / 1080 / 0.75 ≈ 0.52.
-        val icon = findViewById<View>(R.id.status_button_icon)
-        val iconSize = (0.52f * sceneW).toInt()
-        if (icon != null && iconSize > 0 &&
-            (icon.layoutParams.width != iconSize || icon.layoutParams.height != iconSize)
-        ) {
-            val lp = icon.layoutParams
-            lp.width = iconSize
-            lp.height = iconSize
-            icon.layoutParams = lp
-        }
     }
 
     /**
