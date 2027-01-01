@@ -628,4 +628,6 @@
     <string name="quick_tile_state_connecting">подключение</string>
     <string name="quick_tile_subtitle_format">%1$s · %2$s</string>
     <string name="diag_smart_nodes_header">Умные узлы</string>
+    <string name="backup_checksum_failed">Файл резервной копии повреждён: контрольная сумма SHA-256 не совпадает</string>
+    <string name="backup_exported_sha256">Резервная копия сохранена · SHA-256: %1$s</string>
 </resources>

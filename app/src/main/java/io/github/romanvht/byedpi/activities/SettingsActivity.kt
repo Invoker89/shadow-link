@@ -167,10 +167,8 @@ class SettingsActivity : BaseActivity(), PreferenceFragmentCompat.OnPreferenceSt
                 if (SettingsUtils.isEncryptedBackup(bytes)) {
                     promptImportPassword(bytes)
                 } else {
-                    val settings = SettingsUtils.parseBackupJson(
-                        this,
-                        String(bytes, Charsets.UTF_8),
-                    ) ?: return
+                    val json = SettingsUtils.decodeBackupJson(this, bytes) ?: return
+                    val settings = SettingsUtils.parseBackupJson(this, json) ?: return
                     handleParsedImport(settings)
                 }
             }
@@ -178,9 +176,17 @@ class SettingsActivity : BaseActivity(), PreferenceFragmentCompat.OnPreferenceSt
             FileActivity.MODE_CREATE -> {
                 val password = pendingExportPassword
                 pendingExportPassword = null
-                when {
+                val hash = when {
                     uri != null -> SettingsUtils.exportSettings(this, uri, exportSections, password)
                     file != null -> SettingsUtils.exportSettings(this, file, exportSections, password)
+                    else -> null
+                }
+                if (hash != null) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.backup_exported_sha256, hash),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
         }

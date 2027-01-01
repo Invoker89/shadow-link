@@ -522,4 +522,6 @@
     <string name="quick_tile_state_connecting">connecting</string>
     <string name="quick_tile_subtitle_format">%1$s · %2$s</string>
     <string name="diag_smart_nodes_header">Smart nodes</string>
+    <string name="backup_checksum_failed">Backup file is corrupted: SHA-256 checksum mismatch</string>
+    <string name="backup_exported_sha256">Backup saved · SHA-256: %1$s</string>
 </resources>

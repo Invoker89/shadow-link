@@ -16,6 +16,7 @@ import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.AppSettings
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -28,8 +29,11 @@ object SettingsUtils {
     private val separatePreferenceKeys = setOf("byedpi_command_history", "selected_apps")
 
     private const val BACKUP_FORMAT_KEY = "shadow_link_backup"
-    private const val BACKUP_FORMAT_VERSION = 1
+    /** 2 — конверт с SHA-256 (открытый и зашифрованный), 1 — старый конверт/открытый JSON. */
+    private const val BACKUP_FORMAT_VERSION = 2
+    private const val BACKUP_MIN_VERSION = 1
     private const val BACKUP_ITERATIONS = 120_000
+    private const val LINKNET_PING_PREFS = "imported_profile_pings"
 
     enum class Section {
         SETTINGS,
@@ -86,32 +90,55 @@ object SettingsUtils {
         }
     }
 
-    fun exportSettings(context: Context, uri: Uri, sections: Set<Section>, password: String? = null) {
-        try {
+    /** Возвращает SHA-256 сохранённого JSON (для показа пользователю) или null при ошибке. */
+    fun exportSettings(context: Context, uri: Uri, sections: Set<Section>, password: String? = null): String? {
+        return try {
+            val json = settingsJson(context, sections)
+            val bytes = encodeBackup(json, password)
             context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                outputStream.write(encodeBackup(settingsJson(context, sections), password))
+                outputStream.write(bytes)
             }
+            sha256Hex(json.toByteArray(Charsets.UTF_8))
         } catch (e: Exception) {
             exportFailed(context, e)
+            null
         }
     }
 
-    fun exportSettings(context: Context, file: File, sections: Set<Section>, password: String? = null) {
-        try {
-            file.writeBytes(encodeBackup(settingsJson(context, sections), password))
+    /** Возвращает SHA-256 сохранённого JSON (для показа пользователю) или null при ошибке. */
+    fun exportSettings(context: Context, file: File, sections: Set<Section>, password: String? = null): String? {
+        return try {
+            val json = settingsJson(context, sections)
+            file.writeBytes(encodeBackup(json, password))
+            sha256Hex(json.toByteArray(Charsets.UTF_8))
         } catch (e: Exception) {
             exportFailed(context, e)
+            null
         }
     }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /**
-     * Резервная копия — обычный JSON. Если задан пароль, JSON шифруется
-     * AES-256-GCM (ключ из пароля через PBKDF2), а на диске лежит конверт с
-     * солью, IV и зашифрованными данными. Пустой пароль = открытый JSON.
+     * Резервная копия — конверт с SHA-256 от JSON. Если задан пароль, JSON
+     * шифруется AES-256-GCM (ключ из пароля через PBKDF2), а на диске лежит
+     * конверт с солью, IV и зашифрованными данными. Пустой пароль — открытый
+     * JSON внутри конверта (без пароля, но с проверкой контрольной суммы).
      */
     private fun encodeBackup(json: String, password: String?): ByteArray {
         val plain = json.toByteArray(Charsets.UTF_8)
-        if (password.isNullOrEmpty()) return plain
+        val checksum = sha256Hex(plain)
+        val envelope = JSONObject()
+            .put(BACKUP_FORMAT_KEY, BACKUP_FORMAT_VERSION)
+            .put("sha256", checksum)
+        if (password.isNullOrEmpty()) {
+            return envelope
+                .put("encrypted", false)
+                .put("data", json)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+        }
         val random = SecureRandom()
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val iv = ByteArray(12).also { random.nextBytes(it) }
@@ -119,8 +146,7 @@ object SettingsUtils {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
         val encrypted = cipher.doFinal(plain)
-        val envelope = JSONObject()
-            .put(BACKUP_FORMAT_KEY, BACKUP_FORMAT_VERSION)
+        envelope
             .put("encrypted", true)
             .put("cipher", "AES-256-GCM")
             .put("kdf", "PBKDF2WithHmacSHA1")
@@ -131,6 +157,9 @@ object SettingsUtils {
         return envelope.toString().toByteArray(Charsets.UTF_8)
     }
 
+    private fun isSupportedEnvelopeVersion(version: Int): Boolean =
+        version in BACKUP_MIN_VERSION..BACKUP_FORMAT_VERSION
+
     private fun deriveKey(password: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
@@ -139,17 +168,46 @@ object SettingsUtils {
 
     fun isEncryptedBackup(bytes: ByteArray): Boolean = runCatching {
         val obj = JSONObject(String(bytes, Charsets.UTF_8))
-        obj.optInt(BACKUP_FORMAT_KEY, 0) == BACKUP_FORMAT_VERSION &&
+        isSupportedEnvelopeVersion(obj.optInt(BACKUP_FORMAT_KEY, 0)) &&
             obj.optBoolean("encrypted", false)
     }.getOrDefault(false)
+
+    /**
+     * Открытая резервная копия: новый конверт (проверяет SHA-256 и сообщает
+     * об ошибке) или старый открытый JSON без конверта. Для зашифрованного
+     * файла возвращает null — его читает [decryptBackup] после ввода пароля.
+     */
+    fun decodeBackupJson(context: Context, bytes: ByteArray): String? {
+        val text = String(bytes, Charsets.UTF_8)
+        val obj = runCatching { JSONObject(text) }.getOrNull()
+        val version = obj?.optInt(BACKUP_FORMAT_KEY, 0) ?: 0
+        if (obj == null || !isSupportedEnvelopeVersion(version)) return text
+        if (obj.optBoolean("encrypted", false)) return null
+        val data = obj.optString("data", "")
+        if (data.isEmpty()) {
+            checksumFailed(context)
+            return null
+        }
+        val expected = obj.optString("sha256", "")
+        if (expected.isNotBlank() &&
+            !expected.equals(sha256Hex(data.toByteArray(Charsets.UTF_8)), ignoreCase = true)
+        ) {
+            checksumFailed(context)
+            return null
+        }
+        return data
+    }
+
+    private fun checksumFailed(context: Context) {
+        Toast.makeText(context, R.string.backup_checksum_failed, Toast.LENGTH_LONG).show()
+    }
 
     /** Расшифровывает конверт; null — неверный пароль или повреждённый файл. */
     fun decryptBackup(bytes: ByteArray, password: String): String? {
         return try {
             val obj = JSONObject(String(bytes, Charsets.UTF_8))
-            if (obj.optInt(BACKUP_FORMAT_KEY, 0) != BACKUP_FORMAT_VERSION ||
-                !obj.optBoolean("encrypted", false)
-            ) return null
+            val version = obj.optInt(BACKUP_FORMAT_KEY, 0)
+            if (!isSupportedEnvelopeVersion(version) || !obj.optBoolean("encrypted", false)) return null
             val salt = Base64.decode(obj.getString("salt"), Base64.DEFAULT)
             val iv = Base64.decode(obj.getString("iv"), Base64.DEFAULT)
             val data = Base64.decode(obj.getString("data"), Base64.DEFAULT)
@@ -157,7 +215,14 @@ object SettingsUtils {
             val key = deriveKey(password, salt, iterations)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(data), Charsets.UTF_8)
+            val json = String(cipher.doFinal(data), Charsets.UTF_8)
+            if (version >= 2) {
+                val expected = obj.optString("sha256", "")
+                if (expected.isNotBlank() &&
+                    !expected.equals(sha256Hex(json.toByteArray(Charsets.UTF_8)), ignoreCase = true)
+                ) return null
+            }
+            json
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decrypt backup: ${e.javaClass.simpleName}")
             null
@@ -240,6 +305,13 @@ object SettingsUtils {
                         val file = File(context.filesDir, name)
                         if (file.isFile) name to file.readText() else null
                     }.toMap()
+                }.getOrNull()
+            } else {
+                null
+            },
+            linknetPingPrefs = if (Section.SETTINGS in sections) {
+                runCatching {
+                    context.getSharedPreferences(LINKNET_PING_PREFS, Context.MODE_PRIVATE).all
                 }.getOrNull()
             } else {
                 null
@@ -363,6 +435,16 @@ object SettingsUtils {
                 import.linknetFiles.forEach { (name, content) ->
                     if (name in LinkNetDataFiles.BACKUP_FILES) {
                         runCatching { File(context.filesDir, name).writeText(content) }
+                    }
+                }
+            }
+
+            if (Section.SETTINGS in sections && import.linknetPingPrefs != null) {
+                val pingPrefs = context.getSharedPreferences(LINKNET_PING_PREFS, Context.MODE_PRIVATE)
+                pingPrefs.edit(commit = true) {
+                    clear()
+                    import.linknetPingPrefs.forEach { (key, value) ->
+                        putBackupValue(this, key, value)
                     }
                 }
             }
