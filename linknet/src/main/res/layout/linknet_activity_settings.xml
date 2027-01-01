@@ -44,19 +44,25 @@
                 android:layout_marginBottom="6dp"/>
 
             <TextView
-                android:id="@+id/hdr_group_connection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="ПОДКЛЮЧЕНИЕ"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_connection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="ПОДКЛЮЧЕНИЕ"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <LinearLayout
@@ -712,19 +718,25 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hdr_group_routing"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="МАРШРУТИЗАЦИЯ"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_routing"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="МАРШРУТИЗАЦИЯ"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <LinearLayout
@@ -939,19 +951,25 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hdr_group_app"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="ПРИЛОЖЕНИЕ"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_app"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="ПРИЛОЖЕНИЕ"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <LinearLayout
@@ -1284,19 +1302,25 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hdr_group_updates"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="ОБНОВЛЕНИЯ"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_updates"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="ОБНОВЛЕНИЯ"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <LinearLayout
@@ -1417,19 +1441,25 @@
                 android:drawableTint="?attr/novaIconTint" />
 
             <TextView
-                android:id="@+id/hdr_group_diagnostics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="ДИАГНОСТИКА"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_diagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="ДИАГНОСТИКА"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <!-- Diagnostics report row: opens the full report screen. -->
@@ -1580,19 +1610,25 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hdr_group_apps_vpn"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:layout_marginBottom="8dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.12"
-                android:text="ПРИЛОЖЕНИЯ В ТУННЕЛЕ"
-                android:textColor="?attr/novaTextGroupFrom"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            android:id="@+id/hdr_group_apps_vpn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:text="ПРИЛОЖЕНИЯ В ТУННЕЛЕ"
+            android:textColor="?attr/novaTextGroupFrom"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_section_marker"
+            android:drawablePadding="8dp"
+            android:drawableTint="?attr/novaAccent"
+            android:accessibilityHeading="true" />
 
 
             <!--
