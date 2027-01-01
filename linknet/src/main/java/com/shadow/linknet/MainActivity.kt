@@ -1679,26 +1679,13 @@ class MainActivity : AppCompatActivity() {
      * пересобрал фон, а обычный возврат — нет.
      */
     private fun loadBackdropArtSafely() {
-        val signature = LinkNetMainBackdrop.signature(this)
-        appliedBackdropSignature = signature
-        // Живой дождь: тот же drawable, что на экранах настроек. Кадры заказывает
-        // сам drawable, а вид останавливает их при отсоединении (BackdropRevealImageView).
-        val live = LinkNetMainBackdrop.liveDrawable(this)
-        if (live != null) {
-            ivBackgroundArt.setImageDrawable(live)
-            return
-        }
-        val ready = LinkNetMainBackdrop.request(this) { bitmap ->
-            // Приходит из фонового потока: виды живут на главном.
-            runOnUiThread {
-                if (appliedBackdropSignature == signature &&
-                    mainBackgroundMode() == MainBackgroundPolicy.MODE_IMAGE
-                ) {
-                    ivBackgroundArt.setImageBitmap(bitmap)
-                }
-            }
-        }
-        if (ready != null) ivBackgroundArt.setImageBitmap(ready)
+        // «Теневой ретранслятор»: на главном экране вместо фактур — космос
+        // с планетой выбранного режима, поэтому старую фактуру не грузим вовсе.
+        appliedBackdropSignature = LinkNetMainBackdrop.signature(this)
+        ivBackgroundArt.setImageDrawable(null)
+        ivBackgroundArt.visibility = View.GONE
+        ivBackgroundArt.alpha = 0f
+        ivBackgroundArt.revealProgress = 0f
     }
 
     /** Выбор оформления, под который собран текущий фон. */
@@ -3255,6 +3242,8 @@ class MainActivity : AppCompatActivity() {
      * слоя, а не центр экрана: просили, чтобы расползалось «от нажатия».
      */
     private fun applyDnsFrostState(chipValue: String, animate: Boolean) {
+        // «Теневой ретранслятор»: лёд и снежинки у WHITE убраны — вместо них
+        // космический фон с Меркурием. Уведомление о DNS остаётся текстом.
         val overlay = frostOverlay
         val isDns = chipValue == ConnectionSelectorPolicy.CHIP_DNS
         dnsModeNotice?.let { notice ->
@@ -3262,29 +3251,9 @@ class MainActivity : AppCompatActivity() {
             notice.visibility = if (isDns) View.VISIBLE else View.GONE
         }
         if (overlay == null) return
-        if (!isDns) {
-            if (frostShownForDns) overlay.thaw()
-            frostShownForDns = false
-            return
-        }
-        // Вырезы обновляются и тогда, когда лёд уже лежит: подпись кнопки
-        // меняется на «ОТКЛЮЧИТЬ», и старый вырез остался бы от прежнего слова.
-        overlay.setClearZones(buildFrostClearZones(overlay))
-        if (frostShownForDns) return
-        frostShownForDns = true
-        val origin = dnsChipCenterIn(overlay)
-        // Без анимации — возврат на экран или пересоздание вида: лёд тот же, что и был.
-        if (animate) {
-            overlay.freezeFrom(origin[0], origin[1], seedKey = FrostOverlayView.SEED_MAIN_DNS)
-        } else {
-            overlay.freezeFrom(
-                origin[0],
-                origin[1],
-                durationMs = 1L,
-                seedKey = FrostOverlayView.SEED_MAIN_DNS,
-                reuseSeed = true,
-            )
-        }
+        if (frostShownForDns) overlay.thaw()
+        frostShownForDns = false
+        overlay.visibility = View.GONE
     }
 
     /**
@@ -3453,6 +3422,7 @@ class MainActivity : AppCompatActivity() {
         // проход приходит несколько раз в секунду, и до этого оно стояло здесь
         // трижды подряд с гарантированно одинаковым ответом (I13).
         val storedRegion = clientData.getExitRegionPreference()
+        applySpacePlanet(storedRegion)
         // Лёд — свойство выбранного транспорта, а не нажатия: вернувшись из
         // настроек с уже выбранным DNS, человек обязан увидеть его на месте.
         applyDnsFrostState(
@@ -3775,6 +3745,7 @@ class MainActivity : AppCompatActivity() {
         ProtonProfileManager.cancelPreparation()
         clientData.setProtonPreparationRequested(false)
         clientData.setExitRegionPreference(value)
+        applySpacePlanet(value)
         LogManager.log("Главный экран: протокол/регион изменён на $value (было $previous).")
 
         val label = ConnectionSelectorPolicy.LABELS
@@ -7601,18 +7572,21 @@ class MainActivity : AppCompatActivity() {
         // берёт только текст с числом.
         applyLatencyLabelAccent()
 
-        // Фоновая анимация: линии, узлы и градиентная заливка. Градиент живёт
-        // внутри самого вида, поэтому он появляется ровно тогда, когда включена
-        // анимация, и гаснет вместе с ней — отдельного признака не нужно.
-        if (::networkBackground.isInitialized) networkBackground.applyAccent(accent)
+        // Космический фон активного подключения: планета соответствует режиму.
+        applySpacePlanet(clientData.getExitRegionPreference())
 
         applyCountryBadgeAccent(accent)
 
-        // Волны подключения: цвет и точка, из которой они расходятся.
         if (::tronBackdrop.isInitialized) {
             tronBackdrop.applyAccent(accent)
             syncPulseOriginToConnectButton()
         }
+    }
+
+    /** Планета космического фона для выбранного режима (NOVA — Сатурн, WHITE — Меркурий и т.д.). */
+    private fun applySpacePlanet(regionKey: String) {
+        if (::tronBackdrop.isInitialized) tronBackdrop.setModeKey(regionKey)
+        if (::networkBackground.isInitialized) networkBackground.setModeKey(regionKey)
     }
 
     /**
@@ -7958,337 +7932,86 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBackdropStopped() {
-        when (mainBackgroundMode()) {
-            MainBackgroundPolicy.MODE_ANIMATION -> {
-                backdropState = BackdropState.STOPPED
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-                tronBackdrop.visibility = View.GONE
-                tronBackdrop.alpha = 0f
-                hideNetworkBackground()
-                return
-            }
-            MainBackgroundPolicy.MODE_NONE -> {
-                backdropState = BackdropState.STOPPED
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-                tronBackdrop.visibility = View.VISIBLE
-                tronBackdrop.alpha = 0f
-                hideNetworkBackground()
-                return
-            }
-        }
-        hideNetworkBackground()
-        if (backdropState == BackdropState.STOPPED && ivBackgroundArt.alpha == 0f) {
-            tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-            tronBackdrop.visibility = View.GONE
-            return
-        }
         backdropState = BackdropState.STOPPED
         backgroundRevealAnimator?.cancel()
+        backgroundRevealAnimator = null
         ivBackgroundArt.animate().cancel()
         tronBackdrop.animate().cancel()
+        ivBackgroundArt.setImageDrawable(null)
+        ivBackgroundArt.visibility = View.GONE
+        ivBackgroundArt.alpha = 0f
+        ivBackgroundArt.revealProgress = 0f
         tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
         tronBackdrop.visibility = View.GONE
         tronBackdrop.alpha = 0f
-        val startAlpha = ivBackgroundArt.alpha.coerceAtLeast(0f)
-        if (startAlpha <= 0.001f && ivBackgroundArt.revealProgress <= 0.001f) {
-            ivBackgroundArt.visibility = View.GONE
-            ivBackgroundArt.alpha = 0f
-            ivBackgroundArt.revealProgress = 0f
-            return
-        }
-        ivBackgroundArt.visibility = View.VISIBLE
-        ivBackgroundArt.alpha = startAlpha
-        if (lowEndUiAnimationDevice) {
-            backgroundRevealAnimator = null
-            ivBackgroundArt.revealProgress = 1f
-            ivBackgroundArt.animate()
-                .cancel()
-            ivBackgroundArt.animate()
-                .alpha(0f)
-                .withLayer()
-                .setDuration(2500L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .withEndAction {
-                    if (backdropState == BackdropState.STOPPED) {
-                        ivBackgroundArt.visibility = View.GONE
-                        ivBackgroundArt.alpha = 0f
-                        ivBackgroundArt.revealProgress = 0f
-                    }
-                }
-                .start()
-            return
-        }
-        val startReveal = ivBackgroundArt.revealProgress.coerceIn(0f, 1f).let { progress ->
-            if (progress <= 0.001f && startAlpha > 0.02f) 1f else progress
-        }
-        ivBackgroundArt.revealProgress = startReveal
-        val revealAnimator = ObjectAnimator.ofFloat(
-            ivBackgroundArt,
-            "revealProgress",
-            startReveal,
-            0.02f,
-        ).apply {
-            duration = 2500L
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val alphaAnimator = ObjectAnimator.ofFloat(ivBackgroundArt, "alpha", startAlpha, 0.12f).apply {
-            duration = 2500L
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        backgroundRevealAnimator = AnimatorSet().apply {
-            playTogether(revealAnimator, alphaAnimator)
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (backdropState == BackdropState.STOPPED) {
-                        ivBackgroundArt.visibility = View.GONE
-                        ivBackgroundArt.alpha = 0f
-                        ivBackgroundArt.revealProgress = 0f
-                    }
-                    if (backgroundRevealAnimator === animation) {
-                        backgroundRevealAnimator = null
-                    }
-                }
-
-                override fun onAnimationCancel(animation: Animator) {
-                    if (backgroundRevealAnimator === animation) {
-                        backgroundRevealAnimator = null
-                    }
-                }
-            })
-            start()
-        }
+        hideNetworkBackground()
     }
 
     private fun setBackdropConnecting(forceRestart: Boolean = false) {
-        when (mainBackgroundMode()) {
-            MainBackgroundPolicy.MODE_ANIMATION -> {
-                if (!forceRestart &&
-                    backdropState == BackdropState.CONNECTING &&
-                    tronBackdrop.alpha == 1f &&
-                    tronBackdrop.visibility == View.VISIBLE
-                ) {
-                    tronBackdrop.setMode(TronRingsView.Mode.CONNECTING)
-                    return
-                }
-                backdropState = BackdropState.CONNECTING
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setYogurtIndigoEnabled(true)
-                hideNetworkBackground()
-                tronBackdrop.alpha = 1f
-                tronBackdrop.visibility = View.VISIBLE
-                tronBackdrop.setMode(TronRingsView.Mode.CONNECTING, restart = forceRestart)
-                return
-            }
-            MainBackgroundPolicy.MODE_NONE -> {
-                backdropState = BackdropState.CONNECTING
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setYogurtIndigoEnabled(false)
-                hideNetworkBackground()
-                tronBackdrop.alpha = 1f
-                tronBackdrop.visibility = View.VISIBLE
-                tronBackdrop.setMode(TronRingsView.Mode.CONNECTING, restart = forceRestart)
-                return
-            }
-        }
-        hideNetworkBackground()
-        tronBackdrop.setYogurtIndigoEnabled(false)
         if (!forceRestart &&
             backdropState == BackdropState.CONNECTING &&
-            ivBackgroundArt.alpha == 0f &&
-            tronBackdrop.alpha == 1f
+            tronBackdrop.alpha == 1f &&
+            tronBackdrop.visibility == View.VISIBLE
         ) {
             tronBackdrop.setMode(TronRingsView.Mode.CONNECTING)
             return
         }
         backdropState = BackdropState.CONNECTING
         backgroundRevealAnimator?.cancel()
-        ensureBackdropImageLoaded()
+        backgroundRevealAnimator = null
         ivBackgroundArt.animate().cancel()
         tronBackdrop.animate().cancel()
+        ivBackgroundArt.setImageDrawable(null)
+        ivBackgroundArt.visibility = View.GONE
         ivBackgroundArt.alpha = 0f
         ivBackgroundArt.revealProgress = 0f
+        hideNetworkBackground()
         tronBackdrop.alpha = 1f
         tronBackdrop.visibility = View.VISIBLE
         tronBackdrop.setMode(TronRingsView.Mode.CONNECTING, restart = forceRestart)
     }
 
     private fun setBackdropConnectedInstant() {
-        when (mainBackgroundMode()) {
-            MainBackgroundPolicy.MODE_ANIMATION -> {
-                backdropState = BackdropState.CONNECTED
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setYogurtIndigoEnabled(true)
-                showNetworkBackground()
-                tronBackdrop.visibility = View.GONE
-                tronBackdrop.alpha = 1f
-                tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-                return
-            }
-            MainBackgroundPolicy.MODE_NONE -> {
-                backdropState = BackdropState.CONNECTED
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                hideNetworkBackground()
-                tronBackdrop.visibility = View.GONE
-                tronBackdrop.alpha = 1f
-                tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-                return
-            }
-        }
         backdropState = BackdropState.CONNECTED
         backgroundRevealAnimator?.cancel()
-        hideNetworkBackground()
-        ensureBackdropImageLoaded()
+        backgroundRevealAnimator = null
         ivBackgroundArt.animate().cancel()
         tronBackdrop.animate().cancel()
-        ivBackgroundArt.visibility = View.VISIBLE
-        ivBackgroundArt.alpha = 1f
-        ivBackgroundArt.revealProgress = 1f
+        ivBackgroundArt.setImageDrawable(null)
+        ivBackgroundArt.visibility = View.GONE
+        ivBackgroundArt.alpha = 0f
+        ivBackgroundArt.revealProgress = 0f
+        showNetworkBackground()
         tronBackdrop.visibility = View.GONE
         tronBackdrop.alpha = 1f
         tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
     }
 
     private fun setBackdropConnectedAnimated() {
-        when (mainBackgroundMode()) {
-            MainBackgroundPolicy.MODE_ANIMATION -> {
-                backdropState = BackdropState.CONNECTED
-                backgroundRevealAnimator?.cancel()
-                ivBackgroundArt.animate().cancel()
-                tronBackdrop.animate().cancel()
-                ivBackgroundArt.visibility = View.GONE
-                ivBackgroundArt.alpha = 0f
-                ivBackgroundArt.revealProgress = 0f
-                tronBackdrop.setYogurtIndigoEnabled(true)
-                showNetworkBackground()
-                tronBackdrop.alpha = 0.86f
-                tronBackdrop.visibility = View.VISIBLE
-                tronBackdrop.setMode(TronRingsView.Mode.CONNECTING)
-                tronBackdrop.animate()
-                    .alpha(0f)
-                    .withLayer()
-                    .setStartDelay(80L)
-                    .setDuration(700L)
-                    .setInterpolator(AccelerateDecelerateInterpolator())
-                    .withEndAction {
-                        if (backdropState == BackdropState.CONNECTED) {
-                            tronBackdrop.visibility = View.GONE
-                            tronBackdrop.alpha = 1f
-                            tronBackdrop.setMode(TronRingsView.Mode.STOPPED)
-                        }
-                    }
-                    .start()
-                return
-            }
-            MainBackgroundPolicy.MODE_NONE -> {
-                setBackdropConnectedInstant()
-                return
-            }
-        }
-        if (backdropState == BackdropState.CONNECTED && ivBackgroundArt.alpha >= 0.999f) {
-            return
-        }
+        if (backdropState == BackdropState.CONNECTED &&
+            networkBackground.visibility == View.VISIBLE &&
+            tronBackdrop.visibility != View.VISIBLE
+        ) return
         backdropState = BackdropState.CONNECTED
         backgroundRevealAnimator?.cancel()
-        hideNetworkBackground()
-        ensureBackdropImageLoaded()
+        backgroundRevealAnimator = null
         ivBackgroundArt.animate().cancel()
         tronBackdrop.animate().cancel()
-        ivBackgroundArt.visibility = View.VISIBLE
-        if (lowEndUiAnimationDevice) {
-            ivBackgroundArt.alpha = 0f
-            ivBackgroundArt.revealProgress = 1f
-        } else {
-            ivBackgroundArt.alpha = 0.12f
-            ivBackgroundArt.revealProgress = 0f
-        }
+        ivBackgroundArt.setImageDrawable(null)
+        ivBackgroundArt.visibility = View.GONE
+        ivBackgroundArt.alpha = 0f
+        ivBackgroundArt.revealProgress = 0f
+        showNetworkBackground()
         tronBackdrop.alpha = 0.86f
         tronBackdrop.visibility = View.VISIBLE
-        // Созвездие принадлежит фоновой анимации, а не кольцам.
-        //
-        // Ветка режима «фактура» — единственная, где кольца крутятся в режиме
-        // CONNECTING, а признак созвездия никто не выставляет: он остаётся тем,
-        // что поставила предыдущая ветка, и после сеанса в режиме анимации
-        // включённым. Тогда при подключении поверх проступающей фактуры кольца
-        // шли сквозь звёзды и линии — владелец попросил оставить только кольца.
-        tronBackdrop.setYogurtIndigoEnabled(false)
         tronBackdrop.setMode(TronRingsView.Mode.CONNECTING)
-        if (lowEndUiAnimationDevice) {
-            backgroundRevealAnimator = null
-            ivBackgroundArt.animate()
-                .alpha(1f)
-                .withLayer()
-                .setDuration(2500L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
-        } else {
-            val revealAnimator = ObjectAnimator.ofFloat(ivBackgroundArt, "revealProgress", 0.02f, 1f).apply {
-                duration = 2500L
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-            val alphaAnimator = ObjectAnimator.ofFloat(ivBackgroundArt, "alpha", 0.12f, 1f).apply {
-                duration = 2500L
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-            backgroundRevealAnimator = AnimatorSet().apply {
-                playTogether(revealAnimator, alphaAnimator)
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) {
-                        if (backgroundRevealAnimator === animation) {
-                            backgroundRevealAnimator = null
-                        }
-                    }
-
-                    override fun onAnimationCancel(animation: Animator) {
-                        if (backgroundRevealAnimator === animation) {
-                            backgroundRevealAnimator = null
-                        }
-                    }
-                })
-                start()
-            }
-        }
         tronBackdrop.animate()
             .alpha(0f)
             .withLayer()
-            .setStartDelay(120L)
-            .setDuration(2100L)
+            .setStartDelay(80L)
+            .setDuration(700L)
             .setInterpolator(AccelerateDecelerateInterpolator())
             .withEndAction {
-                if (backdropState == BackdropState.STOPPED) {
-                    return@withEndAction
-                }
                 if (backdropState == BackdropState.CONNECTED) {
                     tronBackdrop.visibility = View.GONE
                     tronBackdrop.alpha = 1f
@@ -8323,8 +8046,7 @@ class MainActivity : AppCompatActivity() {
         if (!connectedUiAwaitingProof || !isTunnelConnected() || !hasConnectedUiProof()) return
         val shouldAnimateBackdrop =
             backdropState != BackdropState.CONNECTED ||
-                tronBackdrop.visibility == View.VISIBLE ||
-                ivBackgroundArt.alpha < 0.999f
+                tronBackdrop.visibility == View.VISIBLE
         renderConnectedState(
             preserveKnownIps = true,
             animateBackdrop = shouldAnimateBackdrop,

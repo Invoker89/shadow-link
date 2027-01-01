@@ -2,23 +2,16 @@ package com.shadow.linknet
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 
 /**
- * Анимация установления канала в стиле «Теневого ретранслятора».
+ * Фон этапа подключения Link NET в стиле «Теневого ретранслятора».
  *
- * Вместо прежних неоновых колец и созвездия — тонкие контуры-«каналы»,
- * расходящиеся от кнопки подключения, и короткие пакеты, бегущие по верхней
- * кромке каждого контура. Рисуются только линии 1.2–1.8dp и приглушённый
- * акцент: без ореола, градиентной заливки и ярких вспышек.
- *
- * Публичный API сохранён прежним: экран MainActivity управляет режимом,
- * акцентом и точкой пульсации так же, как раньше.
+ * Пока идёт подключение, экран показывает космос: звёзды, планету выбранного
+ * режима и яркий метеоритный дождь ([RelaySpaceScene]). Публичный API сохранён
+ * прежним, чтобы главный экран управлял видом так же, как раньше.
  */
 class TronRingsView @JvmOverloads constructor(
     context: Context,
@@ -33,44 +26,21 @@ class TronRingsView @JvmOverloads constructor(
 
     private var mode: Mode = Mode.STOPPED
     private var startMs: Long = 0L
-    private var phase: Float = 0f
     private var scheduled: Boolean = false
+    private var planetKey: String = "auto"
 
-    private val density = resources.displayMetrics.density
-    private var accent: Int = Color.rgb(92, 224, 255)
-
-    private var originX = 0f
-    private var originY = 0f
-    private var baseHalfW = 0f
-    private var baseHalfH = 0f
-
-    private val contourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-    }
-    private val packetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.8f * density
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-    private val rect = RectF()
-
-    fun setPulseOrigin(centerX: Float, centerY: Float, halfWidth: Float, halfHeight: Float) {
-        originX = centerX
-        originY = centerY
-        baseHalfW = halfWidth
-        baseHalfH = halfHeight
+    fun setModeKey(key: String) {
+        val normalized = RelaySpaceCache.normalizePlanetKey(key)
+        if (normalized == planetKey) return
+        planetKey = normalized
         invalidate()
     }
 
-    fun applyAccent(color: Int) {
-        accent = color
-        invalidate()
-    }
+    /** Оставлено для совместимости: пульсация больше не расходится от кнопки. */
+    fun setPulseOrigin(centerX: Float, centerY: Float, halfWidth: Float, halfHeight: Float) = Unit
+
+    /** Оставлено для совместимости: акцент задаёт только HUD-шкала, космос нейтрален. */
+    fun applyAccent(color: Int) = Unit
 
     /** Оставлено для совместимости: «йогуртовый» индиго больше не используется. */
     fun setYogurtIndigoEnabled(enabled: Boolean) = Unit
@@ -87,7 +57,6 @@ class TronRingsView @JvmOverloads constructor(
         mode = value
         if (value == Mode.CONNECTING) {
             startMs = SystemClock.uptimeMillis()
-            phase = 0f
             schedule()
         } else {
             removeCallbacks(ticker)
@@ -99,7 +68,6 @@ class TronRingsView @JvmOverloads constructor(
     fun restartAnimation() {
         if (mode != Mode.CONNECTING) return
         startMs = SystemClock.uptimeMillis()
-        phase = 0f
         schedule()
         invalidate()
     }
@@ -117,50 +85,15 @@ class TronRingsView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         if (mode != Mode.CONNECTING || width <= 0 || height <= 0) return
-
-        val cx = if (baseHalfW > 0f) originX else width / 2f
-        val cy = if (baseHalfH > 0f) originY else height / 2f
-        val baseW = if (baseHalfW > 0f) baseHalfW else width * 0.28f
-        val baseH = if (baseHalfH > 0f) baseHalfH else height * 0.08f
-        val maxGrow = minOf(width * 0.42f, height * 0.30f).coerceAtLeast(24f * density)
-
-        // Шкала по верхнему и нижнему краю экрана — как риски на приборе.
-        tickPaint.color = withAlpha(accent, 40)
-        val step = 28f * density
-        var x = (width % step) / 2f
-        while (x < width) {
-            canvas.drawLine(x, 0f, x, 5f * density, tickPaint)
-            canvas.drawLine(x, height - 5f * density, x, height.toFloat(), tickPaint)
-            x += step
-        }
-
-        val rings = 3
-        for (index in 0 until rings) {
-            val t = (phase + index / rings.toFloat()) % 1f
-            val grow = maxGrow * (0.10f + 0.90f * t)
-            val halfW = baseW + grow
-            val halfH = baseH + grow * 0.55f
-            val alpha = ((1f - t) * 95f).toInt().coerceIn(14, 95)
-            contourPaint.color = withAlpha(accent, alpha)
-            rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-            canvas.drawRoundRect(rect, halfH, halfH, contourPaint)
-
-            // Короткий «пакет» бежит по верхней кромке контура.
-            val run = ((phase * 2f + index * 0.31f) % 1f)
-            val px = cx - halfW + run * 2f * halfW
-            val segment = 14f * density
-            val left = maxOf(cx - halfW, px - segment)
-            val right = minOf(cx + halfW, px + segment)
-            packetPaint.color = withAlpha(accent, (alpha + 70).coerceAtMost(165))
-            canvas.drawLine(left, cy - halfH, right, cy - halfH, packetPaint)
-        }
+        val scene = RelaySpaceCache.scene(width, height, resources.displayMetrics.density, planetKey) ?: return
+        val elapsed = ((SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L) % 1_000_000L) / 1000f
+        scene.draw(canvas, elapsed)
     }
 
     private val ticker = object : Runnable {
         override fun run() {
             scheduled = false
             if (mode != Mode.CONNECTING || !isAttachedToWindow) return
-            phase = ((SystemClock.uptimeMillis() - startMs) % CYCLE_MS) / CYCLE_MS.toFloat()
             invalidate()
             schedule()
         }
@@ -170,12 +103,5 @@ class TronRingsView @JvmOverloads constructor(
         if (scheduled || mode != Mode.CONNECTING || !isAttachedToWindow) return
         scheduled = true
         postOnAnimation(ticker)
-    }
-
-    private fun withAlpha(color: Int, alpha: Int): Int =
-        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
-
-    private companion object {
-        const val CYCLE_MS = 3200L
     }
 }
