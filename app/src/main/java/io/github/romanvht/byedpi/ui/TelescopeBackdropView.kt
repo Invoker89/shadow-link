@@ -397,10 +397,9 @@ class TelescopeBackdropView @JvmOverloads constructor(
 
         // Облучатель, звезда-цель и ось антенны (из процедурной сцены)
         private const val FEED_X = 502.8124f
-        // Сцена в приложении поднята на 150 px ближе к Луне (см. bg_telescope_scene.webp).
-        private const val FEED_Y = 1017.5165f
+        private const val FEED_Y = 1167.5165f
         private const val STAR_X = 262f
-        private const val STAR_Y = 282f
+        private const val STAR_Y = 432f
         private const val AXIS_X = -0.31115334f
         private const val AXIS_Y = -0.9503597f
         private const val PERP_X = 0.9503597f
@@ -417,9 +416,9 @@ class TelescopeBackdropView @JvmOverloads constructor(
         // Красные маячки: кромка слева/справа и мачта облучателя
         private const val BEACON_PERIOD_SEC = 2.4f
         private val BEACONS = arrayOf(
-            floatArrayOf(250.0006f, 1278.4647f, 1.0f),
-            floatArrayOf(899.0839f, 1143.0612f, 1.0f),
-            floatArrayOf(511.9303f, 968.2330f, 0.76f),
+            floatArrayOf(250.0006f, 1428.4647f, 1.0f),
+            floatArrayOf(899.0839f, 1293.0612f, 1.0f),
+            floatArrayOf(511.9303f, 1118.2330f, 0.76f),
         )
 
         private const val STAR_HALO_RADIUS = 58f

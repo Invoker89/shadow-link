@@ -265,10 +265,21 @@ class MainActivity : BaseActivity() {
         binding.root.background = null
         backdrop.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (r - l != or - ol || b - t != ot - ob) {
-                backdrop.post { alignMoonOverlay() }
+                backdrop.post {
+                    alignMoonOverlay()
+                    alignCenterStatus()
+                }
             }
         }
-        container.post { alignMoonOverlay() }
+        findViewById<View>(R.id.center_status_wrap)?.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ot - ob) {
+                backdrop.post { alignCenterStatus() }
+            }
+        }
+        container.post {
+            alignMoonOverlay()
+            alignCenterStatus()
+        }
         setupToolbar()
         if (savedInstanceState == null) {
             val onboardingLaunched = OnboardingActivity.maybeLaunch(this)
@@ -474,8 +485,10 @@ class MainActivity : BaseActivity() {
         ServiceManager.refresh(this)
         backdrop.startAnimation()
         alignMoonOverlay()
+        alignCenterStatus()
         updateStatus()
         updateStrategyButton()
+        backdrop.post { alignCenterStatus() }
         if (!ShadowLinkMode.isTunnel(this)) {
             ShadowLinkMode.startTgWsIfEnabled(this)
         }
@@ -516,7 +529,7 @@ class MainActivity : BaseActivity() {
         findViewById<View>(R.id.bottom_buttons)?.visibility = dpiVisibility
         findViewById<View>(R.id.dpi_controls_scroll)?.visibility = dpiVisibility
         findViewById<View>(R.id.moon_button_wrap)?.visibility = dpiVisibility
-        findViewById<View>(R.id.dpi_status_wrap)?.visibility = dpiVisibility
+        findViewById<View>(R.id.center_status_wrap)?.visibility = dpiVisibility
         binding.tunnelPanel.visibility = if (tunnel) View.VISIBLE else View.GONE
         if (tunnel) {
             binding.strategyButton.visibility = View.GONE
@@ -927,6 +940,35 @@ class MainActivity : BaseActivity() {
         val dy = 480f * scale - cy
         buttonWrap.translationX = dx
         buttonWrap.translationY = dy
+    }
+
+    /**
+     * Вариант 2: статус, адрес прокси и поле стратегии — по центру свободного
+     * промежутка между нижним краем Луны (y=720) и верхом тарелки (y≈1110) в
+     * дизайн-координатах 1080×2400. Блок центрируется по горизонтали экрана и
+     * по высоте промежутка; при изменении высоты (появление стратегии) позиция
+     * пересчитывается.
+     */
+    private fun alignCenterStatus() {
+        if (!::backdrop.isInitialized || !::binding.isInitialized) return
+        val wrap = findViewById<View>(R.id.center_status_wrap) ?: return
+        val sceneW = backdrop.width.toFloat()
+        val sceneH = backdrop.height.toFloat()
+        if (sceneW <= 0f || sceneH <= 0f || wrap.width == 0 || wrap.height == 0 || sceneW > sceneH) return
+        var cx = wrap.left + wrap.width / 2f
+        var cy = wrap.top + wrap.height / 2f
+        var parent = wrap.parent
+        while (parent is View && parent !== backdropContainer) {
+            cx += parent.left
+            cy += parent.top
+            parent = parent.parent
+        }
+        val scale = maxOf(sceneW / 1080f, sceneH / 2400f)
+        val tx = (sceneW - 1080f * scale) / 2f
+        val desiredX = tx + 540f * scale
+        val desiredY = 915f * scale
+        wrap.translationX = desiredX - cx
+        wrap.translationY = desiredY - cy
     }
 
     private fun updateStrategyButton() {
