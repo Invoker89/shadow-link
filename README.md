@@ -5,7 +5,9 @@
 - **DPI · Shadow** — обход DPI-блокировок на ядре `ciadpi` (`byedpi`): desync-стратегии fake/split/oob, DoH, локальный VPN/прокси, «Подбор стратегий» и логи трафика.
 - **Туннель · Link NET** — туннель для сайтов и сервисов, недоступных по IP: VLESS Reality, VMess, MASQUE, WARP/Opera, DNS-туннели, split tunneling и виртуальный DNS внутри TUN.
 
-На Android оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране; дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket. На Windows доступны **DPI · Shadow**, вкладка **«WinDivert · весь ПК»** (обход DPI для всех приложений через `winws2`/WinDivert) и **Туннель · Link NET** на ядре Mihomo: публичный список узлов, проверка/автоподбор, маршрутизация YouTube через прокси, **TUN-режим (wintun)** для всего трафика или только YouTube, выбор DoH, split tunneling по доменам и **профили/подписки**.
+На Android оба режима работают в одном приложении (`io.github.ewenloy.byedpixtg`) и переключаются на главном экране; дополнительно доступен **TG WS** — локальный MTProto-прокси для Telegram через Cloudflare WebSocket.
+
+**Последняя версия:** Android 3.7.76 · Windows 0.3.26. Полная история изменений — в [CHANGELOG.md](CHANGELOG.md). На Windows доступны **DPI · Shadow**, вкладка **«WinDivert · весь ПК»** (обход DPI для всех приложений через `winws2`/WinDivert) и **Туннель · Link NET** на ядре Mihomo: публичный список узлов, проверка/автоподбор, маршрутизация YouTube через прокси, **TUN-режим (wintun)** для всего трафика или только YouTube, выбор DoH, split tunneling по доменам и **профили/подписки**.
 
 ## Основа проекта
 
