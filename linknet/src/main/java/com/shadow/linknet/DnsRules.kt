@@ -429,10 +429,59 @@ object DnsRulesStore {
     /** Идентификатор встроенного входа `cf.dns-ai.ru`. */
     const val CF_RULE_ID: String = "cf"
 
+    /** Встроенное правило фильтрации рекламы и трекеров (AdGuard DNS). */
+    const val FILTER_RULE_ID: String = "adguard_filter"
+    const val FILTER_RULE_VALUE: String = "https://dns.adguard-dns.com/dns-query"
+
     /** Идентификаторы умолчаний версии 2 — их миграция вправе выбросить. */
     private val LEGACY_DEFAULT_IDS = setOf("owner-doh", "owner-dot", "cloudflare", "cloudflare-2")
 
     fun defaultSet(): DnsRuleSet = DnsRuleSet(defaults(), DnsRouteMode.AUTO)
+
+    /** Правило фильтрации AdGuard DNS; null, если значение почему-то не нормализовалось. */
+    fun filterRule(): DnsRule? = DnsRule.create(
+        DnsRule.Kind.DOH,
+        FILTER_RULE_VALUE,
+        emptyList(),
+        DnsRule.Transport.DOH,
+    )?.copy(id = FILTER_RULE_ID)
+
+    /**
+     * JSON для бэкапа/переноса правил DNS. Совместим с [parseImport];
+     * plain-массив правил (как в старых файлах) тоже принимается при импорте.
+     */
+    fun exportJson(set: DnsRuleSet): String = JSONObject()
+        .put("format", "shadow-link-dns-rules")
+        .put("version", 1)
+        .put("enabled", set.enabled)
+        .put("route_mode", set.routeMode.storageValue())
+        .put("rules", JSONArray().also { array -> set.rules.forEach { array.put(it.toJson()) } })
+        .toString(2)
+
+    /**
+     * Разбирает экспортированный JSON или plain-массив правил. Некорректные
+     * правила и дубликаты по типу+значению отбрасываются; пустой результат —
+     * null, чтобы UI не заменил рабочие правила пустым набором.
+     */
+    fun parseImport(raw: String): DnsRuleSet? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val root = runCatching {
+            if (trimmed.startsWith("[")) JSONObject().put("rules", JSONArray(trimmed))
+            else JSONObject(trimmed)
+        }.getOrNull() ?: return null
+        val array = root.optJSONArray("rules") ?: return null
+        val rules = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                DnsRule.fromJson(item)?.let(::add)
+            }
+        }.distinctBy { it.kind.name + "|" + it.value.lowercase() }.take(64)
+        if (rules.isEmpty()) return null
+        val routeMode = DnsRouteMode.parse(root.optString("route_mode"))
+        val enabled = if (root.has("enabled")) root.optBoolean("enabled", true) else true
+        return DnsRuleSet(rules, routeMode, enabled)
+    }
 
     fun load(context: Context?): DnsRuleSet {
         val file = fileFor(context) ?: return defaultSet()

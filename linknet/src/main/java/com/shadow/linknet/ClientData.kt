@@ -204,6 +204,8 @@ data class DnsSettingsConfig(
     val allowPlainFallback: Boolean = true,
     val routeMode: String = "auto",
     val appOverride: DnsAppOverride = DnsAppOverride(),
+    /** Блокировать IPv6-трафик в обход туннеля (IPv6-маршрут в TUN). */
+    val blockIpv6Leak: Boolean = false,
 )
 
 data class DnsAppOverrideStatus(
@@ -9801,6 +9803,7 @@ class ClientData(context: Context) {
                 globalEncryptedFallback = normalizeDnsResolverList(json.optString("global_encrypted_fallback")),
                 allowPlainFallback = json.optBoolean("allow_plain_fallback", true),
                 routeMode = normalizeDnsRouteMode(json.optString("route_mode")),
+                blockIpv6Leak = json.optBoolean("block_ipv6_leak", false),
                 appOverride = DnsAppOverride(
                     enabled = appOverrideJson?.optBoolean("enabled", false) == true,
                     packageName = appOverrideJson?.optString("package_name").orEmpty().trim(),
@@ -9842,6 +9845,7 @@ class ClientData(context: Context) {
             put("global_encrypted_fallback", normalized.globalEncryptedFallback)
             put("allow_plain_fallback", normalized.allowPlainFallback)
             put("route_mode", normalized.routeMode)
+            put("block_ipv6_leak", normalized.blockIpv6Leak)
             put(
                 "app_override",
                 JSONObject().apply {

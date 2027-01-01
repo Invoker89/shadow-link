@@ -9774,13 +9774,14 @@ class LinkNetVpnService : OperaNativeVpnService() {
                 }
 
                 if (!tunnelUp) {
-                    val stealthTunnel = StealthPreset.isEnabled(applicationContext)
+                    val blockIpv6Leak = StealthPreset.isEnabled(applicationContext) ||
+                        clientData.getDnsSettingsConfig().blockIpv6Leak
                     if (
                         !startProxyTunnel(
                             clientData = clientData,
                             socksPort = socksPort,
                             dnsStrategy = TUN2PROXY_DNS_VIRTUAL,
-                            blockIpv6Leak = stealthTunnel,
+                            blockIpv6Leak = blockIpv6Leak,
                         )
                     ) return false
                     tunnelUp = true
@@ -10445,7 +10446,8 @@ class LinkNetVpnService : OperaNativeVpnService() {
                     tunnelUp = false
                 }
                 if (!tunnelUp) {
-                    val stealthTunnel = StealthPreset.isEnabled(applicationContext)
+                    val blockIpv6Leak = StealthPreset.isEnabled(applicationContext) ||
+                        clientData.getDnsSettingsConfig().blockIpv6Leak
                     if (
                         !startProxyTunnel(
                             clientData = clientData,
@@ -10454,7 +10456,7 @@ class LinkNetVpnService : OperaNativeVpnService() {
                             sessionName = "NovaListVPN",
                             threadName = "NovaListTunThread",
                             dnsStrategy = TUN2PROXY_DNS_VIRTUAL,
-                            blockIpv6Leak = stealthTunnel,
+                            blockIpv6Leak = blockIpv6Leak,
                         )
                     ) return false
                     tunnelUp = true
@@ -10713,7 +10715,16 @@ class LinkNetVpnService : OperaNativeVpnService() {
         // Дальний конец чужой точки выхода смотрит в SOCKS5-демон, поэтому
         // локальный порт ведёт себя как SOCKS5 из конца в конец — ровно то, что
         // умеет потреблять tun2proxy.
-        if (!startProxyTunnel(clientData, socksPort, BACKEND_DNS, "NovaDnsVPN", "NovaDnsTunThread")) {
+        if (
+            !startProxyTunnel(
+                clientData,
+                socksPort,
+                BACKEND_DNS,
+                "NovaDnsVPN",
+                "NovaDnsTunThread",
+                blockIpv6Leak = clientData.getDnsSettingsConfig().blockIpv6Leak,
+            )
+        ) {
             LogManager.log("DNS: туннель поднят, но VPN-интерфейс поверх него не встал.")
             stopDnsTunnelQuietly()
             return false
@@ -11159,7 +11170,16 @@ class LinkNetVpnService : OperaNativeVpnService() {
                 return null
             }
 
-            if (!startProxyTunnel(clientData, socksPort, BACKEND_TOR, "NovaTorVPN", "NovaTorTunThread")) {
+            if (
+                !startProxyTunnel(
+                    clientData,
+                    socksPort,
+                    BACKEND_TOR,
+                    "NovaTorVPN",
+                    "NovaTorTunThread",
+                    blockIpv6Leak = clientData.getDnsSettingsConfig().blockIpv6Leak,
+                )
+            ) {
                 return false
             }
             markSuccessfulTunnelProbe()

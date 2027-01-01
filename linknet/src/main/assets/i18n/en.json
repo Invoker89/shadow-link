@@ -1366,5 +1366,11 @@
  "Рекомендуемое значение уже выбрано ({0})": "Recommended value is already selected ({0})",
  "Применить рекомендацию ({0})": "Apply recommendation ({0})",
  "Рекомендация для текущей сети недоступна: не удалось определить параметры сети.": "Network recommendation is unavailable: could not determine network parameters.",
- "Показывать в шторке скорость и транспорт; адрес и страна показываются всегда при подключении": "Show speed and transport in the notification shade; address and country are always shown while connected"
+ "Показывать в шторке скорость и транспорт; адрес и страна показываются всегда при подключении": "Show speed and transport in the notification shade; address and country are always shown while connected",
+ "Блокировать IPv6-утечки": "Block IPv6 leaks",
+ "Добавляет IPv6-маршрут в VPN и не выпускает IPv6-трафик в обход туннеля (VLESS, Nova-список, Tor, DNS-туннель).": "Adds an IPv6 route to the VPN and prevents IPv6 traffic from bypassing the tunnel (VLESS, Nova list, Tor, DNS tunnel).",
+ "Фильтровать рекламу и трекеры (AdGuard DNS)": "Filter ads and trackers (AdGuard DNS)",
+ "Добавляет правило AdGuard DNS первым в списке: реклама и трекеры блокируются на уровне DNS. Если AdGuard недоступен, сработают остальные правила.": "Adds an AdGuard DNS rule first in the list: ads and trackers are blocked at DNS level. If AdGuard is unreachable, the remaining rules are used.",
+ "Экспорт правил DNS": "Export DNS rules",
+ "Импорт правил DNS": "Import DNS rules"
 }

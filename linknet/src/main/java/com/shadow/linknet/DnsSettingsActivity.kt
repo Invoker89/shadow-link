@@ -14,6 +14,7 @@ import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -49,9 +50,21 @@ class DnsSettingsActivity : AppCompatActivity() {
     private lateinit var etAppPrimary: EditText
     private lateinit var etAppFallback: EditText
     private lateinit var swAppPlainFallback: Switch
+    private lateinit var swBlockIpv6Leak: Switch
+    private lateinit var swDnsFilter: Switch
+    private lateinit var btnExportDnsRules: TextView
+    private lateinit var btnImportDnsRules: TextView
     private lateinit var tvSummary: TextView
     private lateinit var tvPrivateDnsWarning: TextView
     private lateinit var dnsAppPickerAdapter: DnsAppPickerAdapter
+
+    private val dnsImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importDnsRulesFromUri(uri)
+    }
+
+    private val dnsExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) exportDnsRulesToUri(uri)
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -161,6 +174,10 @@ class DnsSettingsActivity : AppCompatActivity() {
         etAppPrimary = findViewById(R.id.et_app_primary_dns)
         etAppFallback = findViewById(R.id.et_app_fallback_dns)
         swAppPlainFallback = findViewById(R.id.sw_app_plain_fallback)
+        swBlockIpv6Leak = findViewById(R.id.sw_block_ipv6_leak)
+        swDnsFilter = findViewById(R.id.sw_dns_filter)
+        btnExportDnsRules = findViewById(R.id.btn_export_dns_rules)
+        btnImportDnsRules = findViewById(R.id.btn_import_dns_rules)
         tvSummary = findViewById(R.id.tv_dns_runtime_summary)
         tvPrivateDnsWarning = findViewById(R.id.tv_dns_private_dns_warning)
         bindDnsRulesList()
@@ -307,6 +324,27 @@ class DnsSettingsActivity : AppCompatActivity() {
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
             persistConfig()
         }
+        swBlockIpv6Leak.setOnCheckedChangeListener { _, _ ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
+            persistConfig()
+        }
+        swDnsFilter.setOnCheckedChangeListener { _, checked ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
+            onDnsFilterToggled(checked)
+        }
+        btnExportDnsRules.setOnClickListener {
+            if (!dnsRulesReady("экспорт правил DNS")) return@setOnClickListener
+            runCatching { dnsExportLauncher.launch(DNS_EXPORT_FILE_NAME) }.onFailure {
+                Toast.makeText(this, "Не удалось открыть сохранение файла.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnImportDnsRules.setOnClickListener {
+            runCatching {
+                dnsImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }.onFailure {
+                Toast.makeText(this, "Не удалось открыть выбор файла.", Toast.LENGTH_SHORT).show()
+            }
+        }
         rgRouteMode.setOnCheckedChangeListener { _, _ ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
             // Пока список не прочитан, выбор пути принимать нельзя: запись
@@ -367,6 +405,7 @@ class DnsSettingsActivity : AppCompatActivity() {
         etAppFallback.setText(config.appOverride.encryptedFallback)
         etAppPrimary.setText(config.appOverride.primaryDns)
         swAppPlainFallback.isChecked = config.appOverride.allowPlainFallback
+        swBlockIpv6Leak.isChecked = config.blockIpv6Leak
         suppressUiCallbacks = false
         renderSelectedApp()
         renderUiState()
@@ -475,6 +514,7 @@ class DnsSettingsActivity : AppCompatActivity() {
                 encryptedFallback = etAppFallback.text?.toString().orEmpty(),
                 allowPlainFallback = swAppPlainFallback.isChecked,
             ),
+            blockIpv6Leak = swBlockIpv6Leak.isChecked,
         )
         legacyConfig = updated
         clientData.saveDnsSettingsConfig(updated)
@@ -490,6 +530,140 @@ class DnsSettingsActivity : AppCompatActivity() {
      * главном потоке (I13). Кэш внутри снял его с набора текста, но не с самого
      * потока; здесь он снят целиком.
      */
+    private fun onDnsFilterToggled(checked: Boolean) {
+        if (!dnsRulesReady("фильтр рекламы и трекеров")) {
+            suppressUiCallbacks = true
+            swDnsFilter.isChecked = !checked
+            suppressUiCallbacks = false
+            return
+        }
+        val current = dnsRuleAdapter.snapshot().toMutableList()
+        val existingIndex = current.indexOfFirst { it.id == DnsRulesStore.FILTER_RULE_ID }
+        if (checked) {
+            val rule = if (existingIndex >= 0) {
+                current[existingIndex].copy(enabled = true)
+            } else {
+                DnsRulesStore.filterRule() ?: run {
+                    suppressUiCallbacks = true
+                    swDnsFilter.isChecked = false
+                    suppressUiCallbacks = false
+                    return
+                }
+            }
+            if (existingIndex >= 0) current.removeAt(existingIndex)
+            current.add(0, rule)
+            if (!swGlobalDns.isChecked) {
+                suppressUiCallbacks = true
+                swGlobalDns.isChecked = true
+                suppressUiCallbacks = false
+            }
+        } else if (existingIndex >= 0) {
+            current.removeAt(existingIndex)
+        }
+        dnsRuleAdapter.submit(current)
+        persistDnsRules(
+            if (checked) "включён фильтр рекламы и трекеров (AdGuard DNS)"
+            else "выключен фильтр рекламы и трекеров"
+        )
+        renderUiState()
+    }
+
+    private fun importDnsRulesFromUri(uri: Uri) {
+        lifecycleScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (raw == null) {
+                Toast.makeText(
+                    this@DnsSettingsActivity,
+                    "Не удалось прочитать файл правил DNS.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            val imported = DnsRulesStore.parseImport(raw)
+            if (imported == null) {
+                Toast.makeText(
+                    this@DnsSettingsActivity,
+                    "В файле нет корректных правил DNS.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            showDnsImportDialog(imported)
+        }
+    }
+
+    private fun showDnsImportDialog(imported: DnsRuleSet) {
+        AlertDialog.Builder(this)
+            .setTitle("Импорт правил DNS")
+            .setMessage(
+                "Найдено правил: ${imported.rules.size}. Текущих правил: " +
+                    "${dnsRuleAdapter.snapshot().size}. Заменить текущие или добавить новые?"
+            )
+            .setPositiveButton("Заменить") { _, _ -> applyImportedDnsRules(imported, replace = true) }
+            .setNeutralButton("Добавить") { _, _ -> applyImportedDnsRules(imported, replace = false) }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun applyImportedDnsRules(imported: DnsRuleSet, replace: Boolean) {
+        if (!dnsRulesReady("импорт правил DNS")) return
+        val before = dnsRuleAdapter.snapshot()
+        val merged = if (replace) {
+            imported.rules
+        } else {
+            val current = before.toMutableList()
+            val keys = current.map { it.kind.name + "|" + it.value.lowercase() }.toMutableSet()
+            imported.rules.forEach { rule ->
+                if (keys.add(rule.kind.name + "|" + rule.value.lowercase())) current.add(rule)
+            }
+            current
+        }
+        dnsRuleAdapter.submit(merged)
+        suppressUiCallbacks = true
+        if (replace) {
+            dnsRouteMode = imported.routeMode
+            rgRouteMode.check(routeRadioId(imported.routeMode))
+            swGlobalDns.isChecked = imported.enabled
+        }
+        swDnsFilter.isChecked = merged.any {
+            it.id == DnsRulesStore.FILTER_RULE_ID && it.enabled
+        }
+        suppressUiCallbacks = false
+        persistDnsRules(
+            if (replace) "импорт правил DNS (замена)" else "импорт правил DNS (добавление)"
+        )
+        renderUiState()
+        val message = if (replace) {
+            "Правила DNS заменены: ${merged.size}"
+        } else {
+            "Добавлено правил DNS: ${merged.size - before.size}"
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportDnsRulesToUri(uri: Uri) {
+        val set = DnsRuleSet(dnsRuleAdapter.snapshot(), dnsRouteMode, swGlobalDns.isChecked)
+        lifecycleScope.launch {
+            val json = DnsRulesStore.exportJson(set)
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openOutputStream(uri, "w")?.bufferedWriter()?.use { writer ->
+                        writer.write(json)
+                    } ?: error("output stream unavailable")
+                }.isSuccess
+            }
+            Toast.makeText(
+                this@DnsSettingsActivity,
+                if (saved) "Правила DNS сохранены в файл." else "Не удалось сохранить правила DNS.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     private fun updateSummary() {
         renderExclusiveActionState()
         lifecycleScope.launch(Dispatchers.IO) {
@@ -515,6 +689,9 @@ class DnsSettingsActivity : AppCompatActivity() {
                 // унаследованный `global_enabled`: именно оно решает, пользуется
                 // ли туннель этим списком.
                 swGlobalDns.isChecked = set.enabled
+                swDnsFilter.isChecked = set.rules.any {
+                    it.id == DnsRulesStore.FILTER_RULE_ID && it.enabled
+                }
                 suppressUiCallbacks = false
                 dnsRuleAdapter.submit(set.rules)
                 dnsRulesLoaded = true
@@ -1122,5 +1299,6 @@ class DnsSettingsActivity : AppCompatActivity() {
          * чтобы не удерживать активность.
          */
         val storeWriterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        const val DNS_EXPORT_FILE_NAME = "shadow-link-dns-rules.json"
     }
 }
