@@ -1401,5 +1401,8 @@
  "Не удалось собрать отчёт: {0}": "Failed to collect the report: {0}",
  "Сводка: туннель, профиль, умные узлы, сеть и логи": "Summary: tunnel, profile, smart nodes, network and logs",
  "Сводка о состоянии туннеля, профиле, сети, умных узлах и журнале. Ключи и пароли в отчёте маскируются.": "Summary of the tunnel state, profile, network, smart nodes and log. Keys and passwords are masked in the report.",
- "Подключить или отключить Link NET": "Connect or disconnect Link NET"
+ "Подключить или отключить Link NET": "Connect or disconnect Link NET",
+ "Поиск по настройкам": "Search settings",
+ "Очистить поиск": "Clear search",
+ "Ничего не найдено": "Nothing found"
 }

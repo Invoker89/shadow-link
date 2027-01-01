@@ -48,6 +48,8 @@ import android.view.MotionEvent
 
 import android.view.View
 
+import android.view.ViewGroup
+
 import android.widget.*
 
 import androidx.core.content.FileProvider
@@ -366,7 +368,21 @@ class SettingsActivity : AppCompatActivity() {
 
     private var vpnStateReceiverRegistered = false
 
+    private lateinit var etSettingsSearch: EditText
+    private lateinit var btnSettingsSearchClear: TextView
+    private lateinit var tvSettingsSearchEmpty: TextView
+    private lateinit var settingsContent: LinearLayout
+    private var settingsSearchActive = false
+    private val settingsSearchOriginalVisibility = HashMap<View, Int>()
 
+    private val settingsSectionHeaderIds = setOf(
+        R.id.hdr_group_connection,
+        R.id.hdr_group_routing,
+        R.id.hdr_group_app,
+        R.id.hdr_group_updates,
+        R.id.hdr_group_diagnostics,
+        R.id.hdr_group_apps_vpn,
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Тему ставим до super.onCreate: позже окно уже создано со старым фоном,
@@ -1328,6 +1344,96 @@ class SettingsActivity : AppCompatActivity() {
 
         })
 
+        setupSettingsSearch()
+
+    }
+
+    /** Поле поиска по настройкам: фильтрует карточки и пустые разделы на лету. */
+    private fun setupSettingsSearch() {
+        etSettingsSearch = findViewById(R.id.et_settings_search)
+        btnSettingsSearchClear = findViewById(R.id.btn_settings_search_clear)
+        tvSettingsSearchEmpty = findViewById(R.id.tv_settings_search_empty)
+        settingsContent = findViewById(R.id.settings_content)
+
+        btnSettingsSearchClear.setOnClickListener { etSettingsSearch.setText("") }
+        etSettingsSearch.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {}
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                applySettingsSearch(s?.toString().orEmpty())
+            }
+        })
+    }
+
+    /**
+     * Фильтр настроек: при непустом запросе остаются только карточки с
+     * совпадением; заголовок раздела виден, если совпал сам или в его секции
+     * есть совпадения. Исходная видимость карточек запоминается на время поиска.
+     */
+    private fun applySettingsSearch(rawQuery: String) {
+        val query = rawQuery.trim().lowercase(Locale.ROOT)
+        val children = (0 until settingsContent.childCount).map { settingsContent.getChildAt(it) }
+        if (query.isEmpty()) {
+            btnSettingsSearchClear.visibility = View.GONE
+            tvSettingsSearchEmpty.visibility = View.GONE
+            if (settingsSearchActive) {
+                children.forEach { child ->
+                    settingsSearchOriginalVisibility[child]?.let { child.visibility = it }
+                }
+                settingsSearchActive = false
+            }
+            return
+        }
+        if (!settingsSearchActive) {
+            settingsSearchOriginalVisibility.clear()
+            children.forEach { settingsSearchOriginalVisibility[it] = it.visibility }
+            settingsSearchActive = true
+        }
+        btnSettingsSearchClear.visibility = View.VISIBLE
+
+        var anyVisible = false
+        var index = 1 // 0 — заголовок экрана «Настройки», он остаётся на месте.
+        while (index < children.size) {
+            val child = children[index]
+            if (child.id in settingsSectionHeaderIds) {
+                val headerMatches = settingsItemMatches(child, query)
+                var next = index + 1
+                var sectionHasMatch = false
+                while (next < children.size && children[next].id !in settingsSectionHeaderIds) {
+                    val item = children[next]
+                    val original = settingsSearchOriginalVisibility[item] ?: View.VISIBLE
+                    val matches = original != View.GONE && (headerMatches || settingsItemMatches(item, query))
+                    item.visibility = if (matches) original else View.GONE
+                    if (matches) sectionHasMatch = true
+                    next++
+                }
+                child.visibility = if (headerMatches || sectionHasMatch) View.VISIBLE else View.GONE
+                if (sectionHasMatch) anyVisible = true
+                index = next
+            } else {
+                val original = settingsSearchOriginalVisibility[child] ?: View.VISIBLE
+                val matches = original != View.GONE && settingsItemMatches(child, query)
+                child.visibility = if (matches) original else View.GONE
+                if (matches) anyVisible = true
+                index++
+            }
+        }
+        tvSettingsSearchEmpty.visibility = if (anyVisible) View.GONE else View.VISIBLE
+        scrollContent.scrollTo(0, 0)
+    }
+
+    /** Совпадение запроса с любым текстом карточки (заголовок, подпись, кнопки). */
+    private fun settingsItemMatches(view: View, query: String): Boolean {
+        val sb = StringBuilder()
+        fun collect(v: View) {
+            if (v is TextView) sb.append(v.text?.toString().orEmpty()).append(' ')
+            v.contentDescription?.let { sb.append(it).append(' ') }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) collect(v.getChildAt(i))
+            }
+        }
+        collect(view)
+        return sb.toString().lowercase(Locale.ROOT).contains(query)
     }
 
 

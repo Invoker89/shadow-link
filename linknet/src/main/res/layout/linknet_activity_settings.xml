@@ -22,6 +22,59 @@
     android:paddingRight="16dp"
     android:paddingBottom="0dp">
 
+    <!-- Поиск по настройкам: фильтрует карточки и пустые разделы на лету. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/et_settings_search"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/novaCardBackground"
+            android:hint="Поиск по настройкам"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:minHeight="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:textColor="?attr/novaTextTitle"
+            android:textColorHint="?attr/novaTextHint"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/btn_settings_search_clear"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:background="?attr/novaCardBackground"
+            android:clickable="true"
+            android:contentDescription="Очистить поиск"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="?attr/novaTextTitle"
+            android:textSize="16sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_settings_search_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:gravity="center"
+        android:text="Ничего не найдено"
+        android:textColor="?attr/novaTextHint"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <!-- Scrollable content area -->
     <androidx.core.widget.NestedScrollView
         android:id="@+id/scroll_content"
@@ -31,6 +84,7 @@
         android:fillViewport="true">
 
         <LinearLayout
+            android:id="@+id/settings_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
