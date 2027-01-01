@@ -507,6 +507,8 @@ class SettingsActivity : AppCompatActivity() {
 
         val tvLocalProxyNote = findViewById<TextView>(R.id.tv_local_proxy_note)
 
+        val rowDiagnosticsReport = findViewById<LinearLayout>(R.id.row_diagnostics_report)
+
         tvLogsNote = findViewById(R.id.tv_logs_note)
 
         swLogs = findViewById(R.id.sw_logs)
@@ -743,6 +745,8 @@ class SettingsActivity : AppCompatActivity() {
 
             rowWarpConfigs,
 
+            rowDiagnosticsReport,
+
             swLogs,
 
             btnClearLogs,
@@ -891,6 +895,12 @@ class SettingsActivity : AppCompatActivity() {
         rowWarpConfigs.setOnClickListener {
 
             startActivity(Intent(this, WarpConfigsActivity::class.java))
+
+        }
+
+        rowDiagnosticsReport.setOnClickListener {
+
+            startActivity(Intent(this, DiagnosticsReportActivity::class.java))
 
         }
 

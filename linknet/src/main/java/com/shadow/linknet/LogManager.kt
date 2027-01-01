@@ -558,6 +558,19 @@ object LogManager {
                     describeThrowable(error, maxFrames = 14, maxCauses = 4))
                 flush()
             }
+            // Отдельный файл для предложения «отправить отчёт» при следующем запуске:
+            // ловит падения и в процессе `:vpn`, где провайдер CrashCatcher не живёт.
+            runCatching {
+                val dir = appContext?.filesDir ?: return@runCatching
+                File(dir, DiagnosticsCrashCatcher.CRASH_FILE).writeText(
+                    buildString {
+                        append("thread=").append(thread.name).append('\n')
+                        append("process=").append(processLabel).append('\n')
+                        append(DiagnosticsCrashCatcher.describe(error))
+                    },
+                    Charsets.UTF_8,
+                )
+            }
             previous?.uncaughtException(thread, error)
         }
     }

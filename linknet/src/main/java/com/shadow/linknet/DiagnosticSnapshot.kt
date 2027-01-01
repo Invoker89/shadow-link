@@ -124,6 +124,15 @@ object DiagnosticSnapshot {
                 add("")
                 addAll(exits)
             }
+            val lastCrash = runCatching {
+                val file = File(context.filesDir, DiagnosticsCrashCatcher.CRASH_FILE)
+                if (file.isFile) file.readText(Charsets.UTF_8).trim() else ""
+            }.getOrDefault("")
+            if (lastCrash.isNotEmpty()) {
+                add("")
+                add("--- last_crash ---")
+                add(lastCrash)
+            }
             add("")
             add("--- logs ---")
             val persisted = LogManager.getPersistedLogs(maxLogChars)

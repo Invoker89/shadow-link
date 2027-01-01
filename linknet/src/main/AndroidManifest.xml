@@ -93,7 +93,7 @@
         <provider
             android:name=".DiagnosticsCrashCatcher"
             android:authorities="${applicationId}.diagnostics"
-            android:enabled="${novaDiagnosticsEnabled}"
+            android:enabled="true"
             android:exported="false"
             android:initOrder="1000" />
 
@@ -124,6 +124,12 @@
         <activity
             android:name=".TunnelMtuActivity"
             android:label="MTU туннеля"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Nova.Settings" />
+
+        <activity
+            android:name=".DiagnosticsReportActivity"
+            android:label="Диагностика Link NET"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Nova.Settings" />
 

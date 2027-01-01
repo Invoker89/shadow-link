@@ -1329,6 +1329,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             maybeRequestNotificationPermission()
         }
+        // Если прошлый запуск завершился падением, предлагаем отправить отчёт.
+        window.decorView.post { CrashReportPrompt.maybeShow(this) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

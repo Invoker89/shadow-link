@@ -26,6 +26,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import com.shadow.linknet.CrashReportPrompt
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.databinding.ActivityMainBinding
@@ -234,7 +235,11 @@ class MainActivity : BaseActivity() {
         setContentView(binding.root)
         setupToolbar()
         if (savedInstanceState == null) {
-            OnboardingActivity.maybeLaunch(this)
+            val onboardingLaunched = OnboardingActivity.maybeLaunch(this)
+            if (!onboardingLaunched) {
+                // Если прошлый запуск завершился падением, предлагаем отправить отчёт.
+                window.decorView.post { CrashReportPrompt.maybeShow(this) }
+            }
         }
         setupModeSwitch()
         binding.tunnelOpenButton.setPillStyle(
