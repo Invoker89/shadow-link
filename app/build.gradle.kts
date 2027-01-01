@@ -54,8 +54,8 @@ android {
         minSdk = 24
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 170
-        versionName = "3.7.79"
+        versionCode = 171
+        versionName = "3.7.80"
 
         // Build stamp: shows up in diagnostics and in the log header.
         buildConfigField("String", "BUILD_STAMP", "\"$buildStamp\"")

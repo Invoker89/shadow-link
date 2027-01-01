@@ -809,6 +809,8 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         
         setContentView(R.layout.linknet_activity_main)
+        // Единый HUD-фон «Теневой ретранслятор»: тот же, что в DPI · Shadow.
+        findViewById<View>(R.id.linknet_root)?.background = RelayBackgroundDrawable(this)
         setupOrientationLayout()
         maybeRequestLinkNetBatteryExemption()
 
@@ -1183,12 +1185,12 @@ class MainActivity : AppCompatActivity() {
             .apply { isDaemon = true; start() }
         refreshInstallUpdateButton()
         btnConnect.setPillStyle(
-            fillColor = Color.argb(78, 92, 224, 255),
-            glowColor = Color.argb(188, 92, 224, 255),
-            highlightColor = Color.argb(78, 92, 224, 255),
+            fillColor = Color.argb(64, 92, 224, 255),
+            glowColor = Color.argb(110, 92, 224, 255),
+            highlightColor = Color.argb(48, 92, 224, 255),
             insetX = 12f,
             insetY = 10f,
-            blurRadius = 9f,
+            blurRadius = 6f,
         )
         btnConnect.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -7930,28 +7932,29 @@ class MainActivity : AppCompatActivity() {
         textColor: Int,
         textGlowColor: Int,
     ) {
-        // Облако принимает цвет textGlowColor для 100% совпадения оттенка
-        val red = Color.red(textGlowColor)
-        val green = Color.green(textGlowColor)
-        val blue = Color.blue(textGlowColor)
-        val cloudColor = Color.argb(255, red, green, blue) // Яркое базовое свечение
-        tvStatus.letterSpacing = 0.096f
-        tvStatus.setStroke(7.4f, Color.parseColor("#EEF8A6"))
-        
-        // Отключаем свечение у самого текста
+        // «Теневой ретранслятор»: статус — чёткая HUD-строка без ореола и обводки.
+        // Старые неоновые оттенки приводим к приглушённой семантической палитре.
+        val hudColor = when (textColor) {
+            Color.parseColor("#5CFFB8") -> Color.parseColor("#4AE3A0")
+            Color.parseColor("#FF5A6E") -> Color.parseColor("#FF6B7A")
+            Color.parseColor("#F6D365") -> Color.parseColor("#FFB454")
+            else -> textColor
+        }
+        tvStatus.letterSpacing = 0.14f
+        tvStatus.setStroke(0f, Color.TRANSPARENT)
         tvStatus.setStrokeGlow(0f, Color.TRANSPARENT)
         tvStatus.setGlow(0f, Color.TRANSPARENT)
         tvStatus.setPillStyle(
             fillColor = Color.TRANSPARENT,
-            glowColor = cloudColor,
+            glowColor = Color.TRANSPARENT,
             innerColor = Color.TRANSPARENT,
-            insetX = 10f,
-            insetY = 8f,
-            blurRadius = 72f,
-            ovalGlow = true,
+            insetX = 0f,
+            insetY = 0f,
+            blurRadius = 0f,
+            ovalGlow = false,
         )
         tvStatus.text = text
-        tvStatus.setTextColor(textColor)
+        tvStatus.setTextColor(hudColor)
     }
 
     private fun setBackdropStopped() {

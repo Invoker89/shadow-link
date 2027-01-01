@@ -73,10 +73,10 @@ object SettingsUtils {
     }
 
     fun setTheme(name: String) {
-        val appTheme = themeByName(name) ?: AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-
-        if (AppCompatDelegate.getDefaultNightMode() != appTheme) {
-            AppCompatDelegate.setDefaultNightMode(appTheme)
+        // Стиль «Теневой ретранслятор» — тёмная HUD-тема для всего приложения
+        // независимо от системной темы. Выбор app_theme сохранён для совместимости.
+        if (AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_YES) {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         }
     }
 

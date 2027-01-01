@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/shadow_cyan</item>
         <item name="colorPrimaryVariant">#2CA6CC</item>
         <item name="colorOnPrimary">@color/shadow_bg</item>

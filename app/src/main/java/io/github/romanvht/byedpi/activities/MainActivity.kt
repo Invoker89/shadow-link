@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.shadow.linknet.CrashReportPrompt
+import com.shadow.linknet.RelayBackgroundDrawable
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.databinding.ActivityMainBinding
@@ -233,6 +234,8 @@ class MainActivity : BaseActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // Единый HUD-фон «Теневой ретранслятор» для DPI · Shadow и перехода в туннель.
+        binding.root.background = RelayBackgroundDrawable(this)
         setupToolbar()
         if (savedInstanceState == null) {
             val onboardingLaunched = OnboardingActivity.maybeLaunch(this)
@@ -243,15 +246,15 @@ class MainActivity : BaseActivity() {
         }
         setupModeSwitch()
         binding.tunnelOpenButton.setPillStyle(
-            android.graphics.Color.rgb(92, 224, 255),
-            android.graphics.Color.argb(200, 92, 224, 255),
-            insetX = 8f, insetY = 6f, blurRadius = 14f,
+            android.graphics.Color.parseColor("#5CE0FF"),
+            android.graphics.Color.argb(110, 92, 224, 255),
+            insetX = 8f, insetY = 6f, blurRadius = 8f,
         )
-        binding.tunnelOpenButton.setTextColor(android.graphics.Color.WHITE)
+        binding.tunnelOpenButton.setTextColor(android.graphics.Color.parseColor("#E6ECFF"))
         binding.tunnelStopButton.setPillStyle(
-            android.graphics.Color.rgb(143, 124, 255),
-            android.graphics.Color.argb(190, 143, 124, 255),
-            insetX = 8f, insetY = 6f, blurRadius = 12f,
+            android.graphics.Color.parseColor("#8F7CFF"),
+            android.graphics.Color.argb(90, 143, 124, 255),
+            insetX = 8f, insetY = 6f, blurRadius = 8f,
         )
         binding.tunnelStopButton.setTextColor(android.graphics.Color.parseColor("#E6ECFF"))
         binding.tunnelOpenButton.setOnClickListener { ShadowLinkMode.openTunnel(this) }
@@ -481,13 +484,13 @@ class MainActivity : BaseActivity() {
             else -> R.string.tunnel_state_stopped
         }
         binding.tunnelStatusText.setText(textRes)
-        val (textColor, glowColor) = when (tunnelState) {
-            "CONNECTED" -> android.graphics.Color.rgb(92, 255, 184) to android.graphics.Color.argb(180, 92, 255, 184)
-            "CONNECTING" -> android.graphics.Color.rgb(92, 224, 255) to android.graphics.Color.argb(170, 92, 224, 255)
-            else -> android.graphics.Color.rgb(255, 90, 110) to android.graphics.Color.argb(170, 255, 90, 110)
+        val textColor = when (tunnelState) {
+            "CONNECTED" -> android.graphics.Color.parseColor("#4AE3A0")
+            "CONNECTING" -> android.graphics.Color.parseColor("#5CE0FF")
+            else -> android.graphics.Color.parseColor("#FF6B7A")
         }
         binding.tunnelStatusText.setTextColor(textColor)
-        binding.tunnelStatusText.setGlow(7f, glowColor, 0f, 0f)
+        binding.tunnelStatusText.setGlow(0f, android.graphics.Color.TRANSPARENT)
         val active = tunnelState == "CONNECTED" || tunnelState == "CONNECTING"
         binding.tunnelStopButton.isEnabled = active
         binding.tunnelStopButton.alpha = if (active) 1f else 0.5f
@@ -770,22 +773,23 @@ class MainActivity : BaseActivity() {
         ServiceManager.stop()
     }
 
-    private fun styleStatusGlow(textColor: Int, glowColor: Int) {
+    private fun styleStatusGlow(textColor: Int, @Suppress("UNUSED_PARAMETER") glowColor: Int) {
+        // Свечение убрано: в стиле «Теневой ретранслятор» статус — чёткая HUD-строка без ореола.
         binding.statusText.setTextColor(textColor)
-        binding.statusText.setGlow(7f, glowColor, 0f, 0f)
+        binding.statusText.setGlow(0f, android.graphics.Color.TRANSPARENT)
     }
 
     private fun updateStatus() {
+        val hudPanel = android.graphics.Color.parseColor("#101724")
+        val hudMint = android.graphics.Color.parseColor("#4AE3A0")
+        val hudCyan = android.graphics.Color.parseColor("#5CE0FF")
+        val hudDanger = android.graphics.Color.parseColor("#FF6B7A")
         if (ShadowLinkMode.isTunnel(this)) {
-            binding.statusButtonCard.setCardBackgroundColor(
-                ContextCompat.getColor(this, R.color.shadow_card_tunnel)
-            )
-            binding.statusButtonIcon.clearColorFilter()
+            binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+            binding.statusButtonCard.setStrokeColor(hudCyan)
+            binding.statusButtonIcon.setColorFilter(hudCyan)
             binding.statusText.setText(R.string.mode_tunnel_status)
-            styleStatusGlow(
-                android.graphics.Color.rgb(92, 224, 255),
-                android.graphics.Color.argb(170, 92, 224, 255),
-            )
+            styleStatusGlow(hudCyan, hudCyan)
             binding.proxyAddress.setText(R.string.mode_tunnel_hint)
             updateTunnelUi()
             return
@@ -801,10 +805,9 @@ class MainActivity : BaseActivity() {
 
         when (status) {
             AppStatus.Halted -> {
-                binding.statusButtonCard.setCardBackgroundColor(
-                    ContextCompat.getColor(this, R.color.shadow_card_off)
-                )
-                binding.statusButtonIcon.clearColorFilter()
+                binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+                binding.statusButtonCard.setStrokeColor(hudDanger)
+                binding.statusButtonIcon.setColorFilter(hudDanger)
 
                 when (preferences.mode()) {
                     Mode.VPN -> {
@@ -815,17 +818,13 @@ class MainActivity : BaseActivity() {
                         binding.statusText.setText(R.string.proxy_down)
                     }
                 }
-                styleStatusGlow(
-                    android.graphics.Color.rgb(255, 90, 110),
-                    android.graphics.Color.argb(170, 255, 90, 110),
-                )
+                styleStatusGlow(hudDanger, hudDanger)
             }
 
             AppStatus.Running -> {
-                binding.statusButtonCard.setCardBackgroundColor(
-                    ContextCompat.getColor(this, R.color.shadow_success)
-                )
-                binding.statusButtonIcon.setColorFilter(android.graphics.Color.WHITE)
+                binding.statusButtonCard.setCardBackgroundColor(hudPanel)
+                binding.statusButtonCard.setStrokeColor(hudMint)
+                binding.statusButtonIcon.setColorFilter(hudMint)
 
                 when (mode) {
                     Mode.VPN -> {
@@ -836,10 +835,7 @@ class MainActivity : BaseActivity() {
                         binding.statusText.setText(R.string.proxy_up)
                     }
                 }
-                styleStatusGlow(
-                    android.graphics.Color.rgb(230, 255, 244),
-                    android.graphics.Color.argb(180, 92, 255, 184),
-                )
+                styleStatusGlow(hudMint, hudMint)
             }
         }
     }

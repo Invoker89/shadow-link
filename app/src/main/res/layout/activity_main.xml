@@ -53,12 +53,13 @@
             android:id="@+id/tunnel_status_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:fontFamily="monospace"
             android:gravity="center"
-            android:letterSpacing="0.06"
+            android:letterSpacing="0.14"
             android:text="@string/tunnel_state_stopped"
             android:textAllCaps="true"
             android:textColor="@color/shadow_danger"
-            android:textSize="18sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -322,11 +323,6 @@
                     android:layout_width="200dp"
                     android:layout_height="200dp">
 
-                    <View
-                        android:layout_width="200dp"
-                        android:layout_height="200dp"
-                        android:background="@drawable/bg_power_glow" />
-
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/status_button_card"
                         android:layout_width="152dp"
@@ -358,11 +354,12 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
                     android:gravity="center"
-                    android:letterSpacing="0.08"
+                    android:letterSpacing="0.14"
                     android:textAllCaps="true"
                     android:textColor="@color/shadow_danger"
-                    android:textSize="20sp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     tools:text="@string/vpn_disconnected" />
 
