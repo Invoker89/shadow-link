@@ -1404,5 +1404,11 @@
  "Подключить или отключить Link NET": "Connect or disconnect Link NET",
  "Поиск по настройкам": "Search settings",
  "Очистить поиск": "Clear search",
- "Ничего не найдено": "Nothing found"
+ "Ничего не найдено": "Nothing found",
+ "01 // ПОДКЛЮЧЕНИЕ": "01 // CONNECTION",
+ "02 // МАРШРУТИЗАЦИЯ": "02 // ROUTING",
+ "03 // ПРИЛОЖЕНИЕ": "03 // APPLICATION",
+ "04 // ОБНОВЛЕНИЯ": "04 // UPDATES",
+ "05 // ДИАГНОСТИКА": "05 // DIAGNOSTICS",
+ "06 // ПРИЛОЖЕНИЯ В ТУННЕЛЕ": "06 // APPS IN TUNNEL"
 }

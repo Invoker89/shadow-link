@@ -791,8 +791,6 @@ class SettingsActivity : AppCompatActivity() {
 
 
 
-        setupGroupHeadings()
-
         setupAppThemeRow()
 
         setupStealthPresetRow()
@@ -1355,6 +1353,13 @@ class SettingsActivity : AppCompatActivity() {
         tvSettingsSearchEmpty = findViewById(R.id.tv_settings_search_empty)
         settingsContent = findViewById(R.id.settings_content)
 
+        // Шрифтовой хелпер ставит обычный шрифт всем EditText, поэтому поиску
+        // возвращаем моноширинный после него — как у командной строки.
+        etSettingsSearch.typeface = LinkNetFontHelper.monospace(this)
+        findViewById<TextView>(R.id.tv_settings_search_prompt)?.typeface =
+            LinkNetFontHelper.monospace(this)
+        applyRelayCards()
+
         btnSettingsSearchClear.setOnClickListener { etSettingsSearch.setText("") }
         etSettingsSearch.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {}
@@ -1363,6 +1368,23 @@ class SettingsActivity : AppCompatActivity() {
                 applySettingsSearch(s?.toString().orEmpty())
             }
         })
+    }
+
+    /**
+     * Оформление «Теневой ретранслятор»: карточки-строки получают срезанные
+     * противоположные углы вместо обычных скруглений. Заголовки разделов и
+     * список приложений не трогаем — у них своя роль.
+     */
+    private fun applyRelayCards() {
+        val content = settingsContent
+        for (index in 1 until content.childCount) {
+            val child = content.getChildAt(index)
+            if (child.id in settingsSectionHeaderIds) continue
+            if (child is RecyclerView) continue
+            child.background = RelayCardDrawable(this, 12f)
+        }
+        etSettingsSearch.background = RelayCardDrawable(this, 10f)
+        btnSettingsSearchClear.background = RelayCardDrawable(this, 8f)
     }
 
     /**
@@ -3704,32 +3726,6 @@ class SettingsActivity : AppCompatActivity() {
         val mtu = clientData.getTunnelMtu()
         val tail = if (mtu == LinkNetVpnService.TUNNEL_MTU_DEFAULT) " (по умолчанию)" else ""
         value.text = "$mtu Б, на проводе ${mtu + LinkNetVpnService.WARP_WIRE_OVERHEAD_IPV4} Б$tail"
-    }
-
-    /**
-     * Заливает заголовки групп градиентом роли A.
-     *
-     * В разметке у них стоит сплошной `?attr/novaTextGroupFrom` — он и остаётся,
-     * если шейдер почему-то не встанет: заголовок обязан читаться при любом
-     * исходе, а не пропадать в фон. Градиент довешивается сверху.
-     */
-    private fun setupGroupHeadings() {
-
-        val headings = listOf(
-            R.id.hdr_group_connection,
-            R.id.hdr_group_routing,
-            R.id.hdr_group_app,
-            R.id.hdr_group_updates,
-            R.id.hdr_group_diagnostics,
-            R.id.hdr_group_apps_vpn,
-        )
-
-        headings.forEach { id ->
-
-            findViewById<TextView>(id)?.let(LinkNetTheme::paintHeading)
-
-        }
-
     }
 
     /**
