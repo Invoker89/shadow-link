@@ -123,6 +123,10 @@ internal sealed class MainForm : Form
     private System.Windows.Forms.Timer? _winDivertTimer;
     private bool _winDivertBusy;
 
+    // Domain profiles tab
+    private CheckBox _chkDomainProfiles = null!;
+    private DataGridView _gridDomainProfiles = null!;
+
     // Update tab
     private CheckBox _chkAutoUpdate = null!;
     private Button _btnCheckUpdates = null!;
@@ -303,6 +307,7 @@ internal sealed class MainForm : Form
         _tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 6) };
         Controls.Add(_tabs);
         _tabs.TabPages.Add(BuildDpiTab());
+        _tabs.TabPages.Add(BuildDomainProfilesTab());
         _tabs.TabPages.Add(BuildPodborTab());
         _tabs.TabPages.Add(BuildLinkNetTab());
         _tabs.TabPages.Add(BuildWinDivertTab());
@@ -1450,15 +1455,20 @@ internal sealed class MainForm : Form
         {
             var inc = LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains);
             var byp = LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains);
+            var bypProc = LinkNetProcessRules.Parse(_settings.LinkNetBypassProcesses);
+            var tunProc = LinkNetProcessRules.Parse(_settings.LinkNetTunnelProcesses);
             AppendLog($"Link NET TUN: DoH {LinkNetDnsPresets.TitleOf(_settings.LinkNetDohProvider)}, " +
-                      $"своих доменов через туннель: {inc.Count}, в обход: {byp.Count}.");
+                      $"домены через туннель: {inc.Count}, в обход: {byp.Count}; " +
+                      $"приложения в обход: {bypProc.Count}, только через туннель: {tunProc.Count}.");
         }
         try
         {
             await _linkNet.StartAsync(node, port, m => BeginInvokeSafe(() => AppendLog(m)), CancellationToken.None,
                 useTun, tunAll, _settings.LinkNetDohProvider, _settings.LinkNetDohCustom,
                 LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains),
-                LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains));
+                LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains),
+                LinkNetProcessRules.Parse(_settings.LinkNetBypassProcesses),
+                LinkNetProcessRules.Parse(_settings.LinkNetTunnelProcesses));
             var info = LinkNetTestStore.Get(node.Name);
             _linkNetProbeSummary = info != null && info.Ok ? $"Узел OK · {info.Kbps} КБ/с" : "";
             if (useTun)
@@ -1718,14 +1728,21 @@ internal sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             StartPosition = FormStartPosition.CenterParent,
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-            ClientSize = new Size(620, 532), Icon = this.Icon,
+            ClientSize = new Size(660, 620), Icon = this.Icon,
             Font = Font, AutoScaleMode = AutoScaleMode.Font,
             BackColor = Color.FromArgb(246, 247, 250),
         };
-        var lblDoh = new Label { Text = "DoH для TUN (DNS ядра Link NET):", Location = new Point(16, 16), AutoSize = true };
+        var tabs = new TabControl
+        {
+            Location = new Point(12, 12), Size = new Size(636, 540),
+        };
+        var pageDns = new TabPage("DNS и домены") { BackColor = Color.FromArgb(246, 247, 250) };
+        var pageApps = new TabPage("Приложения (TUN)") { BackColor = Color.FromArgb(246, 247, 250) };
+
+        var lblDoh = new Label { Text = "DoH для TUN (DNS ядра Link NET):", Location = new Point(16, 14), AutoSize = true };
         var cmbDoh = new ComboBox
         {
-            Location = new Point(16, 40), Size = new Size(320, 26), DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(16, 38), Size = new Size(320, 26), DropDownStyle = ComboBoxStyle.DropDownList,
         };
         int sel = 0;
         for (int i = 0; i < LinkNetDnsPresets.All.Length; i++)
@@ -1737,11 +1754,11 @@ internal sealed class MainForm : Form
         var lblCustom = new Label
         {
             Text = "Свой DoH URL (используется для «Свой DoH URL»; https://, tls:// или quic://):",
-            Location = new Point(16, 80), AutoSize = true, ForeColor = Color.FromArgb(90, 96, 108),
+            Location = new Point(16, 78), AutoSize = true, ForeColor = Color.FromArgb(90, 96, 108),
         };
         var txtCustom = new TextBox
         {
-            Location = new Point(16, 104), Size = new Size(588, 24), Text = _settings.LinkNetDohCustom,
+            Location = new Point(16, 102), Size = new Size(596, 24), Text = _settings.LinkNetDohCustom,
         };
         void SyncCustom()
         {
@@ -1754,46 +1771,93 @@ internal sealed class MainForm : Form
         var lblInc = new Label
         {
             Text = "Домены через Link NET (режим «только YouTube»; по одному в строке или через запятую):",
-            Location = new Point(16, 142), AutoSize = true,
+            Location = new Point(16, 140), AutoSize = true,
         };
         var txtInc = new TextBox
         {
-            Location = new Point(16, 166), Size = new Size(588, 110), Multiline = true,
+            Location = new Point(16, 164), Size = new Size(596, 105), Multiline = true,
             ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
             Text = _settings.LinkNetTunIncludeDomains, Font = new Font("Consolas", 9f),
         };
         var lblBy = new Label
         {
             Text = "Домены в обход туннеля (DIRECT; работают в обоих TUN-режимах):",
-            Location = new Point(16, 288), AutoSize = true,
+            Location = new Point(16, 280), AutoSize = true,
         };
         var txtBy = new TextBox
         {
-            Location = new Point(16, 312), Size = new Size(588, 110), Multiline = true,
+            Location = new Point(16, 304), Size = new Size(596, 105), Multiline = true,
             ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
             Text = _settings.LinkNetTunBypassDomains, Font = new Font("Consolas", 9f),
         };
-        var note = new Label
+        var noteDns = new Label
         {
-            Text = "В режиме «весь трафик» всё, кроме списка обхода, идёт через узел. Локальные сети " +
+            Text = "В режиме «весь трафик» всё, кроме списков обхода, идёт через узел. Локальные сети " +
                    "(10.x, 172.16–31.x, 192.168.x) всегда в обход; YouTube-домены в режиме «только YouTube» " +
                    "добавляются автоматически. Изменения применятся при следующем запуске Link NET.",
-            Location = new Point(16, 432), Size = new Size(588, 44), ForeColor = Color.FromArgb(90, 96, 108),
+            Location = new Point(16, 416), Size = new Size(596, 64), ForeColor = Color.FromArgb(90, 96, 108),
         };
+        pageDns.Controls.AddRange(new Control[]
+        {
+            lblDoh, cmbDoh, lblCustom, txtCustom, lblInc, txtInc, lblBy, txtBy, noteDns,
+        });
+
+        // ---- вкладка приложений: split tunneling по процессам (Mihomo PROCESS-NAME) ----
+        var lblBypassProcs = new Label
+        {
+            Text = "Приложения в обход туннеля (DIRECT; по одному в строке или через запятую):",
+            Location = new Point(16, 14), AutoSize = true,
+        };
+        var txtBypassProcs = new TextBox
+        {
+            Location = new Point(16, 38), Size = new Size(596, 140), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = _settings.LinkNetBypassProcesses, Font = new Font("Consolas", 9f),
+        };
+        var hintBypassProcs = new Label
+        {
+            Text = "Например: Telegram.exe, chrome.exe, steam.exe. Эти процессы всегда идут напрямую — " +
+                   "даже если их домен попадает в туннель. Полный путь можно вставить целиком — берётся имя файла.",
+            Location = new Point(16, 184), Size = new Size(596, 46), ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var lblTunnelProcs = new Label
+        {
+            Text = "Только эти приложения через туннель (если список не пуст):",
+            Location = new Point(16, 242), AutoSize = true,
+        };
+        var txtTunnelProcs = new TextBox
+        {
+            Location = new Point(16, 266), Size = new Size(596, 140), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = _settings.LinkNetTunnelProcesses, Font = new Font("Consolas", 9f),
+        };
+        var hintTunnelProcs = new Label
+        {
+            Text = "В режиме «весь трафик» через узел идут только перечисленные процессы, остальные — напрямую. " +
+                   "В режиме «только YouTube» эти процессы дополнительно идут через туннель целиком, а YouTube-домены " +
+                   "по-прежнему идут через туннель у всех. Список «в обход» имеет приоритет. Работает в TUN-режиме " +
+                   "(Mihomo PROCESS-NAME); изменения применятся при следующем запуске Link NET.",
+            Location = new Point(16, 412), Size = new Size(596, 74), ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        pageApps.Controls.AddRange(new Control[]
+        {
+            lblBypassProcs, txtBypassProcs, hintBypassProcs, lblTunnelProcs, txtTunnelProcs, hintTunnelProcs,
+        });
+
+        tabs.TabPages.Add(pageDns);
+        tabs.TabPages.Add(pageApps);
+
         var btnOk = new Button
         {
-            Text = "OK", Location = new Point(408, 486), Size = new Size(94, 32), DialogResult = DialogResult.OK,
+            Text = "OK", Location = new Point(452, 566), Size = new Size(94, 32), DialogResult = DialogResult.OK,
         };
         var btnCancel = new Button
         {
-            Text = "Отмена", Location = new Point(510, 486), Size = new Size(94, 32), DialogResult = DialogResult.Cancel,
+            Text = "Отмена", Location = new Point(554, 566), Size = new Size(94, 32), DialogResult = DialogResult.Cancel,
         };
         dlg.AcceptButton = btnOk;
         dlg.CancelButton = btnCancel;
-        dlg.Controls.AddRange(new Control[]
-        {
-            lblDoh, cmbDoh, lblCustom, txtCustom, lblInc, txtInc, lblBy, txtBy, note, btnOk, btnCancel,
-        });
+        dlg.Controls.AddRange(new Control[] { tabs, btnOk, btnCancel });
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         int idx = Math.Max(0, cmbDoh.SelectedIndex);
         string provider = LinkNetDnsPresets.All[idx].Id;
@@ -1813,11 +1877,16 @@ internal sealed class MainForm : Form
         _settings.LinkNetDohCustom = custom;
         _settings.LinkNetTunIncludeDomains = txtInc.Text.Trim();
         _settings.LinkNetTunBypassDomains = txtBy.Text.Trim();
+        _settings.LinkNetBypassProcesses = txtBypassProcs.Text.Trim();
+        _settings.LinkNetTunnelProcesses = txtTunnelProcs.Text.Trim();
         _settings.Save();
         int incCount = LinkNetDomainRules.Parse(_settings.LinkNetTunIncludeDomains).Count;
         int bypCount = LinkNetDomainRules.Parse(_settings.LinkNetTunBypassDomains).Count;
+        int bypProcCount = LinkNetProcessRules.Parse(_settings.LinkNetBypassProcesses).Count;
+        int tunProcCount = LinkNetProcessRules.Parse(_settings.LinkNetTunnelProcesses).Count;
         AppendLog($"Link NET TUN: настройки сохранены — DoH {LinkNetDnsPresets.TitleOf(provider)}, " +
-                  $"домены через туннель: {incCount}, в обход: {bypCount}.");
+                  $"домены через туннель: {incCount}, в обход: {bypCount}; " +
+                  $"приложения в обход: {bypProcCount}, только через туннель: {tunProcCount}.");
         if (_linkNet.IsRunning)
             MessageBox.Show(this, "Настройки TUN сохранены. Они применятся после перезапуска Link NET.",
                 "Link NET · настройки TUN", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -2328,6 +2397,249 @@ internal sealed class MainForm : Form
         }
     }
 
+    // ============================ DOMAIN PROFILES TAB ============================
+
+    private TabPage BuildDomainProfilesTab()
+    {
+        var page = new TabPage("Профили доменов") { BackColor = Color.FromArgb(246, 247, 250), Padding = new Padding(6) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent,
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 178));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var top = new GroupBox
+        {
+            Text = "Профили по доменам (DPI · ciadpi) — своя стратегия для выбранных доменов",
+            Dock = DockStyle.Fill, Padding = new Padding(8),
+        };
+        _chkDomainProfiles = new CheckBox
+        {
+            Text = "Включить профили по доменам", Location = new Point(12, 26), AutoSize = true, Checked = true,
+        };
+        _chkDomainProfiles.CheckedChanged += (_, _) =>
+        {
+            if (_loadingUi) return;
+            CollectSettingsFromUi();
+            _settings.Save();
+        };
+        var hint = new Label
+        {
+            Text = "Для доменов из профиля применяется своя команда ciadpi, для остальных — основная стратегия. " +
+                   "Домены указывайте через запятую или пробел, без https:// и путей: opencode.ai покрывает поддомены. " +
+                   "Команда профиля — одна группа параметров ciadpi без -A / --auto. Профили применяются при запуске DPI " +
+                   "(в «Подборе» тестируется основная стратегия), изменения вступят в силу со следующего запуска DPI.",
+            Location = new Point(12, 54), Size = new Size(1080, 42), ForeColor = Color.FromArgb(90, 96, 108),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        var btnAdd = new Button { Text = "Добавить профиль", Location = new Point(12, 104), Size = new Size(150, 32) };
+        btnAdd.Click += (_, _) => AddDomainProfile();
+        var btnEdit = new Button { Text = "Изменить", Location = new Point(170, 104), Size = new Size(100, 32) };
+        btnEdit.Click += (_, _) => EditSelectedDomainProfile();
+        var btnDelete = new Button { Text = "Удалить", Location = new Point(278, 104), Size = new Size(100, 32) };
+        btnDelete.Click += (_, _) => DeleteSelectedDomainProfile();
+        var btnPreset = new Button { Text = "Пресет: OpenCode Android", Location = new Point(386, 104), Size = new Size(190, 32) };
+        btnPreset.Click += (_, _) => AddOpenCodeDomainPreset();
+        top.Controls.AddRange(new Control[] { _chkDomainProfiles, hint, btnAdd, btnEdit, btnDelete, btnPreset });
+
+        _gridDomainProfiles = new DataGridView
+        {
+            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            AllowUserToResizeRows = false, AllowUserToResizeColumns = true, RowHeadersVisible = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+            BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle, AutoGenerateColumns = false,
+            EnableHeadersVisualStyles = false, ColumnHeadersHeight = 34, Margin = new Padding(0),
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
+            RowTemplate = { Height = 26 }, Font = new Font("Segoe UI", 9f),
+        };
+        _gridDomainProfiles.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 238, 245);
+        _gridDomainProfiles.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        _gridDomainProfiles.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colDpHosts", HeaderText = "Домены", Width = 420, MinimumWidth = 120,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
+        _gridDomainProfiles.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colDpCommand", HeaderText = "Команда ciadpi", Width = 650, MinimumWidth = 160,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+        });
+        foreach (DataGridViewColumn c in _gridDomainProfiles.Columns)
+        {
+            c.SortMode = DataGridViewColumnSortMode.NotSortable;
+            c.Resizable = DataGridViewTriState.True;
+        }
+        _gridDomainProfiles.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0) EditSelectedDomainProfile();
+        };
+
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(_gridDomainProfiles, 0, 1);
+        page.Controls.Add(root);
+        PopulateDomainProfilesGrid();
+        return page;
+    }
+
+    private void PopulateDomainProfilesGrid()
+    {
+        if (_gridDomainProfiles == null || _gridDomainProfiles.IsDisposed) return;
+        _gridDomainProfiles.Rows.Clear();
+        foreach (var p in _settings.DomainProfiles)
+        {
+            string hosts = string.Join(" ", DomainProfiles.SplitHosts(p.Hosts));
+            int idx = _gridDomainProfiles.Rows.Add(hosts, p.Command);
+            _gridDomainProfiles.Rows[idx].Tag = p;
+        }
+    }
+
+    private DomainProfile? ShowDomainProfileEditor(DomainProfile? existing)
+    {
+        using var dlg = new Form
+        {
+            Text = existing == null ? "Новый профиль доменов" : "Изменение профиля доменов",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+            ClientSize = new Size(660, 340), Icon = this.Icon,
+            Font = Font, AutoScaleMode = AutoScaleMode.Font,
+            BackColor = Color.FromArgb(246, 247, 250),
+        };
+        var lblHosts = new Label
+        {
+            Text = "Домены (через запятую или пробел; opencode.ai покрывает поддомены):",
+            Location = new Point(16, 16), AutoSize = true,
+        };
+        var txtHosts = new TextBox
+        {
+            Location = new Point(16, 40), Size = new Size(628, 70), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = existing?.Hosts ?? "", Font = new Font("Consolas", 9f),
+        };
+        var lblCmd = new Label
+        {
+            Text = "Команда ciadpi (одна группа, без -A / --auto):",
+            Location = new Point(16, 122), AutoSize = true,
+        };
+        var txtCmd = new TextBox
+        {
+            Location = new Point(16, 146), Size = new Size(628, 90), Multiline = true,
+            ScrollBars = ScrollBars.Vertical, AcceptsReturn = true,
+            Text = existing?.Command ?? "", Font = new Font("Consolas", 9f),
+        };
+        var hint = new Label
+        {
+            Text = "Пример: -Kt -r1+sl -d1 -d0+sl --disorder-ttl 2",
+            Location = new Point(16, 244), Size = new Size(628, 20), ForeColor = Color.FromArgb(90, 96, 108),
+        };
+        var btnSave = new Button { Text = "Сохранить", Location = new Point(446, 292), Size = new Size(94, 32) };
+        var btnCancel = new Button
+        {
+            Text = "Отмена", Location = new Point(548, 292), Size = new Size(96, 32), DialogResult = DialogResult.Cancel,
+        };
+        btnSave.Click += (_, _) =>
+        {
+            var hosts = DomainProfiles.SplitHosts(txtHosts.Text);
+            if (hosts.Count == 0)
+            {
+                MessageBox.Show(dlg, "Укажите хотя бы один корректный домен (например, opencode.ai).",
+                    "Профиль доменов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtHosts.Focus();
+                return;
+            }
+            string? err = DomainProfiles.ValidateCommand(txtCmd.Text);
+            if (err != null)
+            {
+                MessageBox.Show(dlg, err, "Профиль доменов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtCmd.Focus();
+                return;
+            }
+            dlg.DialogResult = DialogResult.OK;
+        };
+        dlg.AcceptButton = btnSave;
+        dlg.CancelButton = btnCancel;
+        dlg.Controls.AddRange(new Control[] { lblHosts, txtHosts, lblCmd, txtCmd, hint, btnSave, btnCancel });
+        if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+        return new DomainProfile
+        {
+            Hosts = string.Join(" ", DomainProfiles.SplitHosts(txtHosts.Text)),
+            Command = txtCmd.Text.Trim(),
+        };
+    }
+
+    private void AddDomainProfile()
+    {
+        var p = ShowDomainProfileEditor(null);
+        if (p == null) return;
+        _settings.DomainProfiles.Add(p);
+        _settings.Save();
+        PopulateDomainProfilesGrid();
+        AppendLog($"Профиль доменов добавлен: {p.Hosts} → {p.Command}");
+    }
+
+    private void EditSelectedDomainProfile()
+    {
+        if (_gridDomainProfiles.CurrentRow?.Tag is not DomainProfile current)
+        {
+            MessageBox.Show(this, "Выберите профиль в таблице.", "Профили доменов",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var edited = ShowDomainProfileEditor(current);
+        if (edited == null) return;
+        current.Hosts = edited.Hosts;
+        current.Command = edited.Command;
+        _settings.Save();
+        PopulateDomainProfilesGrid();
+        AppendLog($"Профиль доменов изменён: {edited.Hosts} → {edited.Command}");
+    }
+
+    private void DeleteSelectedDomainProfile()
+    {
+        if (_gridDomainProfiles.CurrentRow?.Tag is not DomainProfile current)
+        {
+            MessageBox.Show(this, "Выберите профиль в таблице.", "Профили доменов",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        string hosts = string.Join(", ", DomainProfiles.SplitHosts(current.Hosts));
+        if (MessageBox.Show(this, $"Удалить профиль для доменов {hosts}?", "Профили доменов",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        _settings.DomainProfiles.Remove(current);
+        _settings.Save();
+        PopulateDomainProfilesGrid();
+        AppendLog("Профиль доменов удалён: " + hosts);
+    }
+
+    private void AddOpenCodeDomainPreset()
+    {
+        var presetHosts = DomainProfiles.SplitHosts(DomainProfiles.OpenCodePresetHosts);
+        bool exists = _settings.DomainProfiles.Any(p =>
+            DomainProfiles.SplitHosts(p.Hosts).Any(h => presetHosts.Contains(h, StringComparer.OrdinalIgnoreCase)));
+        if (exists)
+        {
+            MessageBox.Show(this, "Профиль для доменов OpenCode уже есть в списке.", "Профили доменов",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var p = new DomainProfile
+        {
+            Hosts = string.Join(" ", presetHosts),
+            Command = DomainProfiles.OpenCodePresetCommand,
+        };
+        _settings.DomainProfiles.Add(p);
+        _settings.DomainProfilesEnabled = true;
+        _loadingUi = true;
+        try { _chkDomainProfiles.Checked = true; }
+        finally { _loadingUi = false; }
+        _settings.Save();
+        PopulateDomainProfilesGrid();
+        AppendLog($"Добавлен пресет профиля OpenCode Android: {p.Hosts} → {p.Command}");
+    }
+
     // ============================ UPDATE TAB ============================
 
     private TabPage BuildUpdateTab()
@@ -2559,6 +2871,8 @@ internal sealed class MainForm : Form
             _chkPodborGgc.Checked = _settings.PodborDynamicGgc;
             _chkAutopilot.Checked = _settings.AutopilotEnabled;
             _numLinkNetPort.Value = Math.Clamp(_settings.LinkNetPort, 1024, 65535);
+            _chkDomainProfiles.Checked = _settings.DomainProfilesEnabled;
+            PopulateDomainProfilesGrid();
             _chkAutoUpdate.Checked = _settings.AutoUpdateEnabled;
             SetLinkNetMode(_settings.LinkNetMode);
             _chkLinkNetVideo.Checked = _settings.LinkNetVideoRouting;
@@ -2600,6 +2914,7 @@ internal sealed class MainForm : Form
         var wdPreset = GetSelectedWinDivertPreset();
         if (wdPreset != null) _settings.WinDivertPresetId = wdPreset.Id;
         _settings.AutoUpdateEnabled = _chkAutoUpdate.Checked;
+        _settings.DomainProfilesEnabled = _chkDomainProfiles.Checked;
         _settings.SelectedSiteLists = new List<string>();
         for (int i = 0; i < _clSiteLists.Items.Count && i < StrategyPacks.SiteLists.Length; i++)
         {
@@ -2772,7 +3087,13 @@ internal sealed class MainForm : Form
                 }
             }
 
-            var expanded = StrategyLibrary.ExpandCommand(_txtCommand.Text, _settings.Sni);
+            int activeProfiles = _settings.DomainProfilesEnabled
+                ? DomainProfiles.CountValid(_settings.DomainProfiles) : 0;
+            string rawCommand = DomainProfiles.ComposeCommand(
+                _txtCommand.Text, _settings.DomainProfilesEnabled, _settings.DomainProfiles);
+            if (activeProfiles > 0)
+                AppendLog($"Профили по доменам: активно {activeProfiles} (применяются при запуске DPI).");
+            var expanded = StrategyLibrary.ExpandCommand(rawCommand, _settings.Sni);
             var args = StrategyLibrary.BuildEngineArgs(expanded, "127.0.0.1", socksPort, hostMapPath, addDebug: false);
             AppendLog("Запуск: ciadpi.exe " + string.Join(" ", args.Select(a => a.Any(char.IsWhiteSpace) ? "\"" + a + "\"" : a)));
             _lblEngineStatus.Text = "Запуск движка…";

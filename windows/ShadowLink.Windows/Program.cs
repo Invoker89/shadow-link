@@ -100,7 +100,11 @@ internal sealed class AppSettings
     public string LinkNetDohCustom { get; set; } = "";
     public string LinkNetTunIncludeDomains { get; set; } = "";
     public string LinkNetTunBypassDomains { get; set; } = "";
+    public string LinkNetBypassProcesses { get; set; } = "";
+    public string LinkNetTunnelProcesses { get; set; } = "";
     public bool AutopilotEnabled { get; set; } = true;
+    public bool DomainProfilesEnabled { get; set; } = true;
+    public List<DomainProfile> DomainProfiles { get; set; } = new();
     public string WinDivertPresetId { get; set; } = "general";
     public bool AutoUpdateEnabled { get; set; } = true;
     public bool CrashRestorePending { get; set; }
@@ -146,6 +150,10 @@ internal sealed class AppSettings
         LinkNetDohCustom ??= "";
         LinkNetTunIncludeDomains ??= "";
         LinkNetTunBypassDomains ??= "";
+        LinkNetBypassProcesses ??= "";
+        LinkNetTunnelProcesses ??= "";
+        DomainProfiles ??= new List<DomainProfile>();
+        DomainProfiles = DomainProfiles.Where(p => p != null).ToList();
         WinDivertPresetId ??= "general";
         SelectedPacks = SelectedPacks.Where(p => StrategyPacks.All.Contains(p)).Distinct().ToList();
         if (SelectedPacks.Count == 0) SelectedPacks.Add(StrategyPacks.Base);

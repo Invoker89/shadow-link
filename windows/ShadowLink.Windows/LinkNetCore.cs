@@ -239,7 +239,8 @@ internal sealed class LinkNetController : IDisposable
 
     public async Task StartAsync(LinkNetNode node, int port, Action<string>? log, CancellationToken ct,
         bool useTun = false, bool tunAllTraffic = false, string? dnsProvider = null, string? dnsCustomUrl = null,
-        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null)
+        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null,
+        IReadOnlyList<string>? bypassProcesses = null, IReadOnlyList<string>? tunnelProcesses = null)
     {
         Stop();
         string core = AppPaths.LinkNetCorePath;
@@ -271,7 +272,8 @@ internal sealed class LinkNetController : IDisposable
                 File.Copy(wintun, Path.Combine(workDir, "wintun.dll"), overwrite: true);
             }
             File.WriteAllText(configPath, BuildConfig(node, port, ctlPort, useTun, tunAllTraffic,
-                dnsProvider, dnsCustomUrl, includeDomains, bypassDomains), new UTF8Encoding(false));
+                dnsProvider, dnsCustomUrl, includeDomains, bypassDomains, bypassProcesses, tunnelProcesses),
+                new UTF8Encoding(false));
         }
         catch
         {
@@ -577,7 +579,8 @@ internal sealed class LinkNetController : IDisposable
 
     private static string BuildConfig(LinkNetNode node, int port, int ctlPort, bool useTun = false,
         bool tunAllTraffic = false, string? dnsProvider = null, string? dnsCustomUrl = null,
-        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null)
+        IReadOnlyList<string>? includeDomains = null, IReadOnlyList<string>? bypassDomains = null,
+        IReadOnlyList<string>? bypassProcesses = null, IReadOnlyList<string>? tunnelProcesses = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("{");
@@ -587,6 +590,7 @@ internal sealed class LinkNetController : IDisposable
         sb.AppendLine("  \"mode\": \"rule\",");
         sb.AppendLine("  \"log-level\": \"info\",");
         sb.AppendLine("  \"ipv6\": false,");
+        sb.AppendLine("  \"find-process-mode\": \"strict\",");
         sb.Append("  \"external-controller\": \"127.0.0.1:").Append(ctlPort).AppendLine("\",");
         sb.AppendLine("  \"proxies\": [");
         sb.Append("    ").Append(node.RawJson).AppendLine();
@@ -639,9 +643,37 @@ internal sealed class LinkNetController : IDisposable
                 string rule = $"DOMAIN-SUFFIX,{d},DIRECT";
                 if (seenRules.Add(rule)) rules.Add(rule);
             }
+            // Split tunneling по приложениям (Mihomo PROCESS-NAME, работает в TUN-режиме):
+            // список «в обход» имеет приоритет над туннелем и доменными правилами.
+            var bypassProcs = LinkNetProcessRules.NormalizeList(bypassProcesses);
+            var tunnelProcsAll = LinkNetProcessRules.NormalizeList(tunnelProcesses);
+            var tunnelProcs = tunnelProcsAll
+                .Where(p => !bypassProcs.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var proc in bypassProcs)
+            {
+                string rule = $"PROCESS-NAME,{proc},DIRECT";
+                if (seenRules.Add(rule)) rules.Add(rule);
+            }
+            // Приложения из «только эти через туннель»: весь их трафик идёт через LINKNET
+            // (в режиме «весь трафик» остальные приложения при этом пускаются напрямую).
+            foreach (var proc in tunnelProcs)
+            {
+                string rule = $"PROCESS-NAME,{proc},LINKNET";
+                if (seenRules.Add(rule)) rules.Add(rule);
+            }
             if (tunAllTraffic)
             {
-                rules.Add("MATCH,LINKNET");
+                if (tunnelProcsAll.Count > 0)
+                {
+                    // Whitelist приложений: всё, что не перечислено, — напрямую
+                    // (даже если все перечисленные оказались в списке обхода).
+                    rules.Add("MATCH,DIRECT");
+                }
+                else
+                {
+                    rules.Add("MATCH,LINKNET");
+                }
             }
             else
             {
