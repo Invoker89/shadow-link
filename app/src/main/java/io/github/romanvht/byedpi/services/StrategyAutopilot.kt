@@ -14,7 +14,6 @@ import io.github.romanvht.byedpi.data.TestHistoryStore
 import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.utility.NetworkProfileUtils
 import io.github.romanvht.byedpi.utility.ShadowLinkMode
-import io.github.romanvht.byedpi.utility.SiteCheckUtils
 import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getCmdEnable
 import io.github.romanvht.byedpi.utility.getPreferences
@@ -29,6 +28,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
 import java.text.DateFormat
 import java.util.Date
 
@@ -77,9 +80,12 @@ object StrategyAutopilot {
     private const val FAILED_COMMAND_TTL_MS = 30L * 60_000L
     private const val HISTORY_MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000L
 
+    // Лёгкие GET-запросы: проверяем только статус ответа и сразу закрываем
+    // соединение, тело страницы не читаем (иначе каждые 45 с уходили бы
+    // сотни килобайт HTML).
     private val CANARY_URLS = listOf(
         "https://www.youtube.com/",
-        "https://www.youtube.com/sw.js",
+        "https://www.youtube.com/favicon.ico",
     )
 
     private const val EVENT_HEALTHY = "healthy"
@@ -229,15 +235,30 @@ object StrategyAutopilot {
         }
     }
 
-    private suspend fun checkCanary(host: String, port: Int): Boolean {
-        val results = SiteCheckUtils(host, port).checkSitesAsync(
-            sites = CANARY_URLS,
-            requestsCount = 1,
-            requestTimeout = 6L,
-            concurrentRequests = CANARY_URLS.size,
-            fullLog = false,
-        )
-        return results.sumOf { it.second } > 0
+    private suspend fun checkCanary(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
+        CANARY_URLS.any { url -> probeCanaryUrl(host, port, url) }
+    }
+
+    private fun probeCanaryUrl(host: String, port: Int, url: String): Boolean {
+        var connection: HttpURLConnection? = null
+        return try {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port))
+            connection = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("Connection", "close")
+                setRequestProperty("Range", "bytes=0-1023")
+            }
+            connection.responseCode in 200..299
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
     }
 
     private fun localEndpoint(context: Context): Pair<String, Int>? {
