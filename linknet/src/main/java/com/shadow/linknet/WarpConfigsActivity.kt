@@ -91,8 +91,11 @@ class WarpConfigsActivity : AppCompatActivity() {
         val importedBestAvgPing: Double?,
     )
 
-    private companion object {
-        const val DEFAULT_WARP_SUBSCRIPTION_URL =
+    companion object {
+        /** Открыть экран сразу с меню импорта (подсказка с главного экрана «импортировать»). */
+        const val EXTRA_OPEN_IMPORT = "com.shadow.linknet.extra.OPEN_IMPORT"
+
+        private const val DEFAULT_WARP_SUBSCRIPTION_URL =
             "https://raw.githubusercontent.com/confeden/auto-warp-config/refs/heads/main/config.txt"
         const val MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L
         const val MAX_ARCHIVE_ENTRIES = 512
@@ -538,6 +541,14 @@ class WarpConfigsActivity : AppCompatActivity() {
         updateImportedOnlyUi()
         refreshDiscoveryStateFromStorage(forceRender = true)
         renderConfigs()
+
+        // Переход по подсказке с главного экрана «Импортированные профили (0) —
+        // импортировать»: сразу показываем меню способов импорта, не заставляя
+        // искать кнопку «Управление профилями».
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_OPEN_IMPORT, false)) {
+            intent.removeExtra(EXTRA_OPEN_IMPORT)
+            window.decorView.post { showImportExportDialog() }
+        }
     }
 
     override fun onStart() {

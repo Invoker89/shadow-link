@@ -396,8 +396,16 @@ class MainActivity : AppCompatActivity() {
     /** Строка «Импортированные профили (N)» под регионом. Счёт читается в фоне, не на главном потоке. */
     private fun refreshImportedProfilesField() {
         val field = findViewById<TextView>(R.id.tv_imported_profiles) ?: return
-        showImportedBlock(clientData.isImportedConfigSourceActive())
-        if (!importedBlockShown) return
+        val active = clientData.isImportedConfigSourceActive()
+        showImportedBlock(active)
+        if (!active) {
+            // Режим импортированных выбран, но профилей ещё нет: вместо пустого
+            // места показываем кнопку-подсказку, ведущую в меню импорта.
+            if (clientData.isImportedWarpOnlyModeEnabled()) {
+                field.text = LinkNetLanguage.tr(this, "Импортированные профили (0) — импортировать")
+            }
+            return
+        }
         Thread {
             val count = ImportedProfileCatalog.load(clientData).size
             runOnUiThread {
@@ -407,6 +415,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /** Открывает экран «Профили» сразу с меню импорта (подсказка «импортировать»). */
+    private fun openImportedProfilesImporter() {
+        startActivity(
+            Intent(this, WarpConfigsActivity::class.java).apply {
+                putExtra(WarpConfigsActivity.EXTRA_OPEN_IMPORT, true)
+            }
+        )
     }
 
     private fun renderMicroEvent() {
@@ -2322,7 +2339,10 @@ class MainActivity : AppCompatActivity() {
     private fun showImportedBlock(active: Boolean) {
         importedBlockShown = active
         val visibility = if (active) View.VISIBLE else View.GONE
-        mainImportedProfilesRow?.visibility = visibility
+        // Строка импортированных остаётся видимой и без профилей, если сам режим
+        // импортированных включён: она превращается в подсказку «импортировать».
+        mainImportedProfilesRow?.visibility =
+            if (active || clientData.isImportedWarpOnlyModeEnabled()) View.VISIBLE else View.GONE
         mainImportedProtocolGroup?.visibility = visibility
     }
 
@@ -2844,13 +2864,17 @@ class MainActivity : AppCompatActivity() {
         mainRegionGroup = findViewById(R.id.rg_exit_region)
         mainImportedProfilesRow = findViewById<TextView>(R.id.tv_imported_profiles)?.also { row ->
             row.setOnClickListener {
-                ImportedProfilesSheet(
-                    activity = this,
-                    clientData = clientData,
-                    activeIdProvider = { currentActiveImportedProfileId() },
-                    onSelect = { picked -> connectImportedProfile(picked) },
-                    onClosed = { refreshImportedProfilesField() },
-                ).show()
+                if (clientData.isImportedConfigSourceActive()) {
+                    ImportedProfilesSheet(
+                        activity = this,
+                        clientData = clientData,
+                        activeIdProvider = { currentActiveImportedProfileId() },
+                        onSelect = { picked -> connectImportedProfile(picked) },
+                        onClosed = { refreshImportedProfilesField() },
+                    ).show()
+                } else {
+                    openImportedProfilesImporter()
+                }
             }
         }
         mainImportedProtocolGroup = findViewById<FlowRadioGroup>(R.id.rg_imported_protocol)?.also { group ->
