@@ -390,7 +390,7 @@ class ImportedProfilesSheet(
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(titleRow)
-            addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginTop = dp(4) })
+            addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
 
         emptyView = TextView(ctx).apply {
