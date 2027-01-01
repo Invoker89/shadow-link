@@ -1382,5 +1382,8 @@
  "Полный список VLESS для РФ · GPL-3.0 · igareck/vpn-configs-for-russia": "Full VLESS list for Russia · GPL-3.0 · igareck/vpn-configs-for-russia",
  "VLESS Reality для обхода белых списков, мобильный набор · GPL-3.0 · igareck/vpn-configs-for-russia": "VLESS Reality for whitelist bypass, mobile set · GPL-3.0 · igareck/vpn-configs-for-russia",
  "Большой автоматически обновляемый список VLESS (~7800) · GPL-3.0 · kort0881/vpn-vless-configs-russia": "Large auto-updated VLESS list (~7800) · GPL-3.0 · kort0881/vpn-vless-configs-russia",
- "VLESS-конфиги по портам, обновление каждые 4 ч (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs": "VLESS configs by port, updated every 4 h (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs"
+ "VLESS-конфиги по портам, обновление каждые 4 ч (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs": "VLESS configs by port, updated every 4 h (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs",
+ "Подключено": "Connected",
+ "Подключение…": "Connecting…",
+ "Отключено": "Disconnected"
 }

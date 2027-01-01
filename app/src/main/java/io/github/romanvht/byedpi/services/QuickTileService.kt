@@ -191,7 +191,7 @@ class QuickTileService : TileService() {
                 else Tile.STATE_INACTIVE
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appTile?.subtitle = "Туннель Link NET"
+                appTile?.subtitle = tunnelSubtitle(state)
             }
             return
         }
@@ -201,18 +201,59 @@ class QuickTileService : TileService() {
             else -> appStatus.first == AppStatus.Running
         }
         setState(if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE)
-        updateTileLabel()
+        updateTileLabel(running)
     }
 
-    /** Подпись плитки должна говорить, что именно она переключает. */
-    private fun updateTileLabel() {
+    /** Подпись плитки: режим + состояние (или страна/адрес для туннеля). */
+    private fun updateTileLabel(running: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val target = when (tileMode()) {
-            QUICK_TILE_TG_WS -> "TG WS"
-            QUICK_TILE_BOTH -> "DPI + TG WS"
-            else -> "DPI · Shadow"
+            QUICK_TILE_TG_WS -> getString(R.string.quick_tile_label_tgws)
+            QUICK_TILE_BOTH -> getString(R.string.quick_tile_label_both)
+            else -> getString(R.string.quick_tile_label_dpi)
         }
-        appTile?.subtitle = target
+        val status = getString(
+            if (running) R.string.quick_tile_state_running else R.string.quick_tile_state_off
+        )
+        appTile?.subtitle = getString(R.string.quick_tile_subtitle_format, target, status)
+    }
+
+    private fun tunnelSubtitle(state: String): String {
+        val label = getString(R.string.quick_tile_label_tunnel)
+        return when (state) {
+            "CONNECTED" -> {
+                val snapshot = readTunnelSnapshot()
+                val headline = com.shadow.linknet.CountryPresentation.connectedHeadline(
+                    this,
+                    snapshot?.optString("country").orEmpty(),
+                    snapshot?.optString("ipv4").orEmpty()
+                        .ifBlank { snapshot?.optString("ipv6").orEmpty() },
+                )
+                headline.ifBlank {
+                    getString(
+                        R.string.quick_tile_subtitle_format,
+                        label,
+                        getString(R.string.quick_tile_state_running),
+                    )
+                }
+            }
+            "CONNECTING" -> getString(
+                R.string.quick_tile_subtitle_format,
+                label,
+                getString(R.string.quick_tile_state_connecting),
+            )
+            else -> getString(
+                R.string.quick_tile_subtitle_format,
+                label,
+                getString(R.string.quick_tile_state_off),
+            )
+        }
+    }
+
+    private fun readTunnelSnapshot(): JSONObject? {
+        val file = File(filesDir, "tunnel_ui_snapshot.json")
+        if (!file.exists()) return null
+        return runCatching { JSONObject(file.readText()) }.getOrNull()
     }
 
     private fun setState(state: Int) {

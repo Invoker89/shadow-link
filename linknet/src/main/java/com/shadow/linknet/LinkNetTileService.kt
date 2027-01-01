@@ -45,6 +45,9 @@ class LinkNetTileService : TileService() {
             val tile = qsTile
             tile.state = Tile.STATE_INACTIVE
             tile.label = "Link NET"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = LinkNetLanguage.tr(this, "Отключено")
+            }
             tile.updateTile()
         } else {
             LinkNetTunnelControl.start(this, "Плитка в шторке")
@@ -52,6 +55,9 @@ class LinkNetTileService : TileService() {
             val tile = qsTile
             tile.state = Tile.STATE_ACTIVE
             tile.label = "Link NET"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = LinkNetLanguage.tr(this, "Подключение…")
+            }
             tile.updateTile()
         }
     }
@@ -89,7 +95,28 @@ class LinkNetTileService : TileService() {
             LinkNetVpnService.STATE_CONNECTING -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = tileSubtitle(clientData, resolvedState)
+        }
         tile.updateTile()
+    }
+
+    /**
+     * Подпись под «Link NET» в шторке: страна/флаг и адрес для подключённого
+     * туннеля, «Подключение…» в процессе, «Отключено» в покое.
+     */
+    private fun tileSubtitle(clientData: ClientData, state: String): String = when (state) {
+        LinkNetVpnService.STATE_CONNECTED -> {
+            val snapshot = clientData.getTunnelUiSnapshot()
+            val country = snapshot?.country?.trim().orEmpty()
+                .ifBlank { clientData.getLastExitCountry().trim() }
+            val address = snapshot?.ipv4?.trim().orEmpty()
+                .ifBlank { snapshot?.ipv6?.trim().orEmpty() }
+            CountryPresentation.connectedHeadline(this, country, address)
+                .ifBlank { LinkNetLanguage.tr(this, "Подключено") }
+        }
+        LinkNetVpnService.STATE_CONNECTING -> LinkNetLanguage.tr(this, "Подключение…")
+        else -> LinkNetLanguage.tr(this, "Отключено")
     }
 
     private fun resolveEffectiveState(clientData: ClientData): String {

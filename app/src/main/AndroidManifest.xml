@@ -67,6 +67,11 @@
             android:exported="true"/>
 
         <activity
+            android:name=".activities.OnboardingActivity"
+            android:label="@string/onboarding_title"
+            android:exported="false" />
+
+        <activity
             android:name=".activities.FileActivity"
             android:exported="false" />
 

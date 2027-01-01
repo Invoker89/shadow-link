@@ -29338,6 +29338,7 @@ class LinkNetVpnService : OperaNativeVpnService() {
                                 )
                                 // Шапка шторки (флаг/страна + адрес) зависит от этого снимка.
                                 refreshTunnelNotification()
+                                requestTileRefresh(STATE_CONNECTED)
                             }
                             LogManager.log(
                                 "Refresh внешнего IP/региона для UI " +

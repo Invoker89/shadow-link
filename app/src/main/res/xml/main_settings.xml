@@ -239,6 +239,12 @@
         android:title="@string/about_category">
 
         <Preference
+            android:key="onboarding_repeat"
+            android:icon="@drawable/ic_tune"
+            android:title="@string/onboarding_repeat_title"
+            android:summary="@string/onboarding_repeat_summary" />
+
+        <Preference
             android:key="source_code"
             android:title="@string/source_code_link"
             android:icon="@drawable/ic_github">

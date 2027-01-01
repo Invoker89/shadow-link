@@ -233,6 +233,9 @@ class MainActivity : BaseActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setupToolbar()
+        if (savedInstanceState == null) {
+            OnboardingActivity.maybeLaunch(this)
+        }
         setupModeSwitch()
         binding.tunnelOpenButton.setPillStyle(
             android.graphics.Color.rgb(92, 224, 255),
