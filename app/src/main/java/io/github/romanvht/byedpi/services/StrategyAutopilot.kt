@@ -1,7 +1,9 @@
 package io.github.romanvht.byedpi.services
 
+import android.app.Application
 import android.content.Context
 import android.net.VpnService
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import com.google.gson.Gson
@@ -108,8 +110,27 @@ object StrategyAutopilot {
     private var recoveryInFlight = false
     private var lastEventKey: String? = null
 
+    /**
+     * Application.onCreate выполняется во всех процессах приложения, включая
+     * `:native`. Автопилот и [ServiceManager.refresh] должны работать только в
+     * основном процессе: иначе `:native` создаёт второй клиент к собственному
+     * сервису, перехватывает ответы движка и ломает запуск DPI.
+     */
+    private fun isMainProcess(context: Context): Boolean {
+        val expected = context.packageName
+        val actual = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Application.getProcessName()
+            } else {
+                java.io.File("/proc/self/cmdline").readText().trim('\u0000', '\n', ' ')
+            }
+        }.getOrNull()?.trim()
+        return actual == expected
+    }
+
     /** Вызывается из [io.github.romanvht.byedpi.ShadowLinkApp.onCreate]. */
     fun attach(context: Context) {
+        if (!isMainProcess(context)) return
         val app = context.applicationContext
         appContext = app
         ensureLoop()
@@ -117,6 +138,7 @@ object StrategyAutopilot {
     }
 
     fun onDpiStateChanged(context: Context, running: Boolean) {
+        if (!isMainProcess(context)) return
         appContext = context.applicationContext
         if (!running) {
             failures = 0
@@ -129,6 +151,7 @@ object StrategyAutopilot {
     }
 
     fun onSettingsChanged(context: Context) {
+        if (!isMainProcess(context)) return
         val app = context.applicationContext
         appContext = app
         failures = 0
@@ -148,6 +171,7 @@ object StrategyAutopilot {
      * должны запускать новый «Подбор».
      */
     fun onNetworkChanged(context: Context) {
+        if (!isMainProcess(context)) return
         val app = context.applicationContext
         appContext = app
         failures = 0

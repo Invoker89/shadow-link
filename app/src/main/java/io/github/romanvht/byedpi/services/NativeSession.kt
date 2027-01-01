@@ -44,6 +44,7 @@ internal class NativeSession(
         private const val START_TIMEOUT = 10_000L
         private const val STOP_TIMEOUT = 2_000L
         private const val PROBE_TIMEOUT = 250
+        private const val FAIL_NOTIFY_DELAY_MS = 250L
         private val processStarted = AtomicBoolean()
     }
 
@@ -368,11 +369,18 @@ internal class NativeSession(
     private fun fail(error: String) {
         if (state == EngineProtocol.STATE_STOPPING) return
         Log.e(TAG, error)
+        runCatching {
+            io.github.romanvht.byedpi.utility.DpiTrafficLog.file(service)
+                .appendText("ENGINE FAIL: $error\n")
+        }
         state = EngineProtocol.STATE_STOPPING
         reply(EngineProtocol.FAILED, Bundle().apply {
             putString(EngineProtocol.ERROR, error)
         })
-        terminate()
+        // Даём Binder-ответу дойти до основного процесса: terminate() сразу
+        // убивает процесс, и клиент видел только «Native engine process exited»
+        // вместо настоящей причины отказа ciadpi/туннеля.
+        handler.postDelayed({ terminate() }, FAIL_NOTIFY_DELAY_MS)
     }
 
     private fun reply(what: Int, data: Bundle = Bundle()) {
