@@ -556,4 +556,5 @@
     <string name="quic_diag_path_socks">через SOCKS DPI</string>
     <string name="quic_diag_path_vpn">через VPN Link NET</string>
     <string name="quic_diag_no_ip">не удалось определить IP</string>
+    <string name="diag_quic_title">QUIC (UDP/443, www.google.com)</string>
 </resources>

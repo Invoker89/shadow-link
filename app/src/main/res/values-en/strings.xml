@@ -450,4 +450,5 @@
     <string name="quic_diag_path_socks">via DPI SOCKS</string>
     <string name="quic_diag_path_vpn">via Link NET VPN</string>
     <string name="quic_diag_no_ip">could not resolve IP</string>
+    <string name="diag_quic_title">QUIC (UDP/443, www.google.com)</string>
 </resources>
