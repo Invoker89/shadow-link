@@ -69,6 +69,12 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
+      - name: Run smart-nodes unit tests
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "io.github.romanvht.byedpi.SmartNodesRulesTest" \
+            --stacktrace --no-daemon
+
       - name: Prepare APK files
         run: |
           VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
