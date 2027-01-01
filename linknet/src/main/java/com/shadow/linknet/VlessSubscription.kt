@@ -77,8 +77,32 @@ object VlessSubscription {
         val skippedByProtocol = LinkedHashMap<String, Int>()
         val seen = LongHashSet(expected = minOf(limit, 1 shl 16))
 
+        // Первая содержательная строка решает, YAML ли это Clash/Mihomo.
+        // Для YAML нужен весь поток до конца секции proxies, поэтому разбор
+        // уходит в отдельную ветку, а обычный потоковый цикл её не видит.
+        var firstLine: String? = null
         while (true) {
             val rawLine = reader.readLine() ?: break
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue
+            if (line == "---" || line.startsWith("%YAML")) continue
+            firstLine = line
+            break
+        }
+        val first = firstLine ?: return ImportStats()
+        if (ClashSubscription.looksLikeYamlStart(first)) {
+            return parseClashYamlStreaming(first, reader, limit, stopWhenFull, onConfig)
+        }
+        var pendingLine: String? = first
+
+        while (true) {
+            val rawLine = if (pendingLine != null) {
+                val value = pendingLine
+                pendingLine = null
+                value
+            } else {
+                reader.readLine() ?: break
+            }
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue
             linesSeen++
@@ -122,6 +146,141 @@ object VlessSubscription {
             skippedByProtocol = skippedByProtocol,
         )
     }
+
+    /**
+     * Потоковый разбор Clash/Mihomo YAML: читает строки до конца секции
+     * `proxies:`, собирает блоки по одному и сразу отдаёт [VlessConfig].
+     * Профили других протоколов (vmess, trojan, hysteria2, ...) считаются в
+     * [ImportStats.skippedByProtocol], а не в ошибках.
+     */
+    private fun parseClashYamlStreaming(
+        firstLine: String,
+        reader: BufferedReader,
+        limit: Int,
+        stopWhenFull: Boolean,
+        onConfig: (VlessConfig) -> Unit,
+    ): ImportStats {
+        var linesSeen = 0
+        var parsed = 0
+        var invalid = 0
+        var duplicates = 0
+        var kept = 0
+        var skipped = 0
+        var stoppedEarly = false
+        val skippedByProtocol = LinkedHashMap<String, Int>()
+        val seen = LongHashSet(expected = minOf(limit, 1 shl 16))
+
+        val preProxies = ArrayList<String>()
+        var inProxies = false
+        var finished = false
+        var anchors: Map<String, Any?> = emptyMap()
+        val block = ArrayList<String>()
+        var blockIndent = -1
+
+        fun flushBlock() {
+            if (block.isEmpty()) return
+            val lines = block.toList()
+            block.clear()
+            linesSeen++
+            val proxy = ClashSubscription.parseProxyBlock(lines, anchors)
+            if (proxy == null) {
+                invalid++
+                return
+            }
+            val type = ClashSubscription.proxyType(proxy)
+            if (type != "vless") {
+                if (type.isNotBlank()) {
+                    skippedByProtocol[type] = (skippedByProtocol[type] ?: 0) + 1
+                } else {
+                    invalid++
+                }
+                return
+            }
+            val config = ClashSubscription.toVlessConfig(proxy)
+            if (config == null) {
+                invalid++
+                return
+            }
+            parsed++
+            if (!seen.add(hash64(config.identity))) {
+                duplicates++
+                return
+            }
+            if (kept >= limit) {
+                if (stopWhenFull) {
+                    stoppedEarly = true
+                    return
+                }
+                skipped++
+                return
+            }
+            kept++
+            onConfig(config)
+        }
+
+        fun limitReached() = stoppedEarly
+
+        fun consume(rawLine: String): Boolean {
+            if (finished) return false
+            val normalized = rawLine.replace("\t", "  ")
+            val trimmed = normalized.trim()
+            val indent = normalized.length - normalized.trimStart().length
+            if (!inProxies) {
+                if (trimmed.equals("proxies:", ignoreCase = true)) {
+                    inProxies = true
+                    anchors = ClashSubscription.collectAnchors(preProxies)
+                    return false
+                }
+                if (preProxies.size < MAX_YAML_PREAMBLE_LINES) preProxies.add(normalized)
+                return false
+            }
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                if (block.isNotEmpty()) block.add(normalized)
+                return false
+            }
+            val isItem = trimmed == "-" || trimmed.startsWith("- ")
+            if (!isItem && indent == 0) {
+                flushBlock()
+                finished = true
+                return limitReached()
+            }
+            if (isItem && (block.isEmpty() || indent <= blockIndent)) {
+                flushBlock()
+                if (limitReached()) return true
+                blockIndent = indent
+                block.add(normalized)
+                return false
+            }
+            if (block.isNotEmpty()) block.add(normalized)
+            return false
+        }
+
+        var pending: String? = firstLine
+        while (true) {
+            val rawLine = if (pending != null) {
+                val value = pending
+                pending = null
+                value
+            } else {
+                reader.readLine() ?: break
+            }
+            if (consume(rawLine)) break
+        }
+        if (!finished) flushBlock()
+
+        return ImportStats(
+            linesSeen = linesSeen,
+            parsed = parsed,
+            invalid = invalid,
+            duplicates = duplicates,
+            kept = kept,
+            skippedOverLimit = skipped,
+            stoppedEarly = stoppedEarly,
+            skippedByProtocol = skippedByProtocol,
+        )
+    }
+
+    private const val MAX_YAML_PREAMBLE_LINES = 20_000
 
     /**
      * Возвращает имя схемы, если строка — ссылка заведомо другого протокола.

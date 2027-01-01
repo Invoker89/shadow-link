@@ -27,6 +27,8 @@ object VlessSubscriptionFetcher {
     private const val MAX_BODY_BYTES = 256L * 1024 * 1024
     private const val MAX_LINE_BYTES = 64L * 1024
     private const val METADATA_SCAN_LINES = 10
+    /** Сколько символов держим для запасного разбора base64 после потокового прохода. */
+    private const val MAX_FALLBACK_CHARS = 8L * 1024 * 1024
 
     data class Validators(val etag: String = "", val lastModified: String = "")
 
@@ -109,7 +111,7 @@ object VlessSubscriptionFetcher {
 
                 // Считаем объём поверх распакованного потока: Content-Length при
                 // прозрачном gzip равен -1, а 100 КБ архива разворачиваются в гигабайты.
-                val counting = CountingReader(body.charStream(), MAX_BODY_BYTES, MAX_LINE_BYTES)
+                val counting = CountingReader(body.charStream(), MAX_BODY_BYTES, MAX_LINE_BYTES, MAX_FALLBACK_CHARS)
                 val reader = counting.buffered()
 
                 val configs = ArrayList<VlessConfig>(minOf(limit, 4096))
@@ -124,14 +126,23 @@ object VlessSubscriptionFetcher {
                     }
                 }
 
-                // Тело целиком в base64 нельзя разобрать построчно — если ни одной
-                // ссылки не нашлось, дочитываем остаток и пробуем как base64.
+                // Тело целиком в base64 нельзя разобрать построчно: потоковый проход
+                // уже прочитал его до конца, поэтому запасной разбор идёт по копии
+                // прочитанных символов (ограничена MAX_FALLBACK_CHARS).
                 var inlineMetadata = VlessSubscription.Metadata()
-                if (configs.isEmpty()) {
-                    val decoded = VlessSubscription.parseWithMetadata(reader, limit = limit)
-                    configs.addAll(decoded.first)
-                    inlineMetadata = decoded.second
-                    stats = stats.copy(kept = configs.size, parsed = configs.size)
+                if (configs.isEmpty() && counting.captured.isNotEmpty()) {
+                    val fallbackReader = counting.captured.toString().reader().buffered()
+                    val decoded = VlessSubscription.parseWithMetadata(fallbackReader, limit = limit)
+                    if (decoded.first.isNotEmpty()) {
+                        configs.addAll(decoded.first)
+                        inlineMetadata = decoded.second
+                        stats = stats.copy(
+                            kept = configs.size,
+                            parsed = configs.size,
+                            invalid = 0,
+                            duplicates = 0,
+                        )
+                    }
                 }
                 progress?.onProgress(configs.size, counting.charsRead)
 
@@ -161,9 +172,12 @@ object VlessSubscriptionFetcher {
         private val delegate: java.io.Reader,
         private val maxChars: Long,
         private val maxLineChars: Long,
+        private val captureLimit: Long = 0L,
     ) : java.io.Reader() {
         var charsRead: Long = 0
             private set
+        /** Копия начала тела для запасного разбора (base64 и т.п.). */
+        val captured: StringBuilder = StringBuilder()
         private var currentLineChars: Long = 0
 
         override fun read(cbuf: CharArray, off: Int, len: Int): Int {
@@ -171,6 +185,10 @@ object VlessSubscriptionFetcher {
             if (count <= 0) return count
             charsRead += count
             if (charsRead > maxChars) throw IOException("подписка больше 32 МБ")
+            if (captureLimit > 0 && captured.length < captureLimit) {
+                val room = (captureLimit - captured.length).toInt().coerceAtLeast(0)
+                if (room > 0) captured.append(cbuf, off, minOf(count, room))
+            }
             for (index in off until off + count) {
                 if (cbuf[index] == '\n') {
                     currentLineChars = 0

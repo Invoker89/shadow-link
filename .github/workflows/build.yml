@@ -69,10 +69,11 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Run smart-nodes unit tests
+      - name: Run unit tests (smart nodes, Clash YAML subscriptions)
         run: |
           ./gradlew :app:testDebugUnitTest \
             --tests "io.github.romanvht.byedpi.SmartNodesRulesTest" \
+            --tests "io.github.romanvht.byedpi.ClashSubscriptionTest" \
             --stacktrace --no-daemon
 
       - name: Prepare APK files
