@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -45,6 +46,8 @@ data class ImportedProfileRowState(
     val disabled: Boolean,
     /** Профиль, на котором сейчас держится туннель: подсвечивается акцентом темы. */
     val active: Boolean = false,
+    /** Средняя задержка по окну замеров; показывается, когда замеров хотя бы два. */
+    val avgPingMs: Int? = null,
 )
 
 /**
@@ -81,6 +84,36 @@ object ImportedProfileCatalog {
             }
         return vless + wireguard
     }
+
+    /**
+     * Короткая сводка «умных узлов» для отчёта диагностики: сколько профилей,
+     * сколько включено и измерено, какой профиль сейчас лучший по оценке.
+     */
+    fun smartSummary(context: Context, clientData: ClientData): String {
+        val rows = load(clientData)
+        if (rows.isEmpty()) return "profiles=0"
+        val disabledIds = clientData.disabledImportedProfileIds()
+        val entries = ImportedProfilePingStore.readAll(context)
+        val enabled = rows.filter { it.id !in disabledIds }
+        var best: ImportedProfileRow? = null
+        var bestScore = Long.MAX_VALUE - 1
+        var measured = 0
+        for (row in enabled) {
+            val entry = entries[row.id]
+            val score = ImportedProfileRules.smartScore(entry?.samples.orEmpty(), entry?.pingMs)
+            if (score < Long.MAX_VALUE - 1) measured++
+            if (score < bestScore) {
+                bestScore = score
+                best = row
+            }
+        }
+        val bestText = best?.let { row ->
+            val entry = entries[row.id]
+            val stats = ImportedProfileRules.stats(entry?.samples.orEmpty(), entry?.pingMs)
+            "${row.title} last=${entry?.pingMs ?: "?"}ms avg=${stats?.avgMs ?: "?"}ms score=$bestScore"
+        } ?: "-"
+        return "profiles=${rows.size} enabled=${enabled.size} measured=$measured best=$bestText"
+    }
 }
 
 /**
@@ -105,6 +138,7 @@ class ImportedProfilesSheet(
     private val sortGate = ThrottleGate(ImportedProfileRules.SORT_INTERVAL_MS)
     private val pings = HashMap<String, Int>()
     private val measuredAt = HashMap<String, Long>()
+    private val samples = HashMap<String, List<Int>>()
     private var rows: List<ImportedProfileRow> = emptyList()
     private var order: List<String> = emptyList()
     private var disabled: Set<String> = emptySet()
@@ -118,6 +152,7 @@ class ImportedProfilesSheet(
     private lateinit var title: TextView
     private lateinit var checkButton: TextView
     private lateinit var sortButton: TextView
+    private lateinit var bestButton: TextView
     private lateinit var emptyView: TextView
     private lateinit var listView: RecyclerView
     private lateinit var adapter: RowAdapter
@@ -142,6 +177,7 @@ class ImportedProfilesSheet(
             for ((id, entry) in cached) {
                 pings[id] = entry.pingMs
                 measuredAt[id] = entry.measuredAt
+                samples[id] = entry.samples
             }
             publish(resort = true)
             val now = System.currentTimeMillis()
@@ -167,6 +203,7 @@ class ImportedProfilesSheet(
                 val now = System.currentTimeMillis()
                 pings[id] = ms
                 measuredAt[id] = now
+                samples[id] = ImportedProfileRules.appendSample(samples[id].orEmpty(), ms)
                 ImportedProfilePingStore.writeAsync(activity, id, ms, now)
                 onProbeResult()
             }
@@ -203,7 +240,11 @@ class ImportedProfilesSheet(
     private fun publish(resort: Boolean) {
         if (resort || !sortByLatency) {
             order = if (sortByLatency) {
-                ImportedProfileRules.sortByLatency(rows) { pings[it.id] }.map { it.id }
+                ImportedProfileRules.sortBySmartLatency(
+                    rows,
+                    { samples[it.id].orEmpty() },
+                    { pings[it.id] },
+                ).map { it.id }
             } else {
                 rows.map { it.id }
             }
@@ -211,7 +252,16 @@ class ImportedProfilesSheet(
         activeId = activeIdProvider()
         val byId = rows.associateBy { it.id }
         val states = order.mapNotNull { id ->
-            byId[id]?.let { ImportedProfileRowState(it, pings[id], id in disabled, id == activeId) }
+            byId[id]?.let { row ->
+                val stats = ImportedProfileRules.stats(samples[id].orEmpty(), pings[id])
+                ImportedProfileRowState(
+                    row = row,
+                    pingMs = pings[id],
+                    disabled = id in disabled,
+                    active = id == activeId,
+                    avgPingMs = stats?.takeIf { it.successes >= 2 }?.avgMs,
+                )
+            }
         }
         // После пересортировки список встаёт в начало: самые быстрые профили видны сразу.
         // Во время перетаскивания пальцем не трогаем — человек сам листает.
@@ -257,6 +307,32 @@ class ImportedProfilesSheet(
         sortButton.text = if (sortByLatency) "$label ✓" else label
     }
 
+    /**
+     * Выбор лучшего профиля одним нажатием: среди включённых берётся профиль с
+     * минимальной «умной» оценкой (средняя задержка, разброс, редкие таймауты).
+     * Профили без валидных замеров не выбираются — сначала нужен замер.
+     */
+    private fun chooseBest() {
+        if (rows.isEmpty()) return
+        val candidates = rows.filter { it.id !in disabled }
+        val best = candidates.minByOrNull { row ->
+            ImportedProfileRules.smartScore(samples[row.id].orEmpty(), pings[row.id])
+        }
+        val bestScore = best?.let { row ->
+            ImportedProfileRules.smartScore(samples[row.id].orEmpty(), pings[row.id])
+        } ?: Long.MAX_VALUE
+        if (best == null || bestScore >= Long.MAX_VALUE - 1) {
+            Toast.makeText(
+                activity,
+                LinkNetLanguage.tr(activity, "Нет измеренных профилей"),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        activeId = activeIdProvider()
+        onRowTap(ImportedProfileRowState(best, pings[best.id], false, best.id == activeId))
+    }
+
     private fun buildView(): View {
         val ctx = activity
         val density = ctx.resources.displayMetrics.density
@@ -290,13 +366,31 @@ class ImportedProfilesSheet(
             }
         }
         updateSortButton()
+        bestButton = pill(ctx, palette, ::dp).apply {
+            text = LinkNetLanguage.tr(ctx, "Лучший")
+            contentDescription = LinkNetLanguage.tr(ctx, "Выбрать лучший профиль")
+            setOnClickListener { chooseBest() }
+        }
 
-        val header = LinearLayout(ctx).apply {
+        // Шапка в две строки: на узком экране три кнопки в один ряд отнимали бы
+        // место у заголовка. Сверху — заголовок и «Проверить», снизу — сортировка
+        // и выбор лучшего профиля.
+        val titleRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(title)
             addView(checkButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-            addView(sortButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        }
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            addView(sortButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(bestButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(titleRow)
+            addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginTop = dp(4) })
         }
 
         emptyView = TextView(ctx).apply {
@@ -318,7 +412,9 @@ class ImportedProfilesSheet(
             itemAnimator = null
             isNestedScrollingEnabled = true
             val maxHeight = (ctx.resources.displayMetrics.heightPixels * 0.6f).toInt()
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, minOf(maxHeight, dp(460)))
+            // Шапка теперь в две строки — чуть уменьшаем предельную высоту списка,
+            // чтобы диалог целиком помещался на невысоких экранах.
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, minOf(maxHeight, dp(420)))
         }
 
         return LinearLayout(ctx).apply {
@@ -455,7 +551,7 @@ class ImportedProfilesSheet(
             holder.toggle.setOnClickListener { onToggle(state.row) }
             holder.container.setOnClickListener { onTap(state) }
             holder.name.text = label
-            holder.ping.text = pingLabel(ctx, state.pingMs)
+            holder.ping.text = pingLabel(ctx, state.pingMs, state.avgPingMs)
             val dim = if (state.disabled) 0.4f else 1f
             holder.name.alpha = dim
             holder.ping.alpha = dim
@@ -475,10 +571,15 @@ class ImportedProfilesSheet(
         private fun withAlpha(color: Int, alpha: Int): Int =
             (color and 0x00FFFFFF) or (alpha shl 24)
 
-        private fun pingLabel(ctx: Context, ping: Int?): String = when (ping) {
-            null, ImportedProfileRules.NOT_MEASURABLE -> "—"
-            ImportedProfileRules.TIMED_OUT -> LinkNetLanguage.tr(ctx, "таймаут")
-            else -> LinkNetLanguage.tr(ctx, "{0} мс").replace("{0}", ping.toString())
+        private fun pingLabel(ctx: Context, ping: Int?, avgPingMs: Int?): String {
+            val base = when (ping) {
+                null, ImportedProfileRules.NOT_MEASURABLE -> "-"
+                ImportedProfileRules.TIMED_OUT -> LinkNetLanguage.tr(ctx, "таймаут")
+                else -> LinkNetLanguage.tr(ctx, "{0} мс").replace("{0}", ping.toString())
+            }
+            if (avgPingMs == null || ping == null || ping < 0 || avgPingMs == ping) return base
+            val avg = LinkNetLanguage.tr(ctx, "ср. {0}").replace("{0}", avgPingMs.toString())
+            return "$base · $avg"
         }
 
         companion object {

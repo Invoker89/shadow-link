@@ -1385,5 +1385,9 @@
  "VLESS-конфиги по портам, обновление каждые 4 ч (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs": "VLESS configs by port, updated every 4 h (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs",
  "Подключено": "Connected",
  "Подключение…": "Connecting…",
- "Отключено": "Disconnected"
+ "Отключено": "Disconnected",
+ "Лучший": "Best",
+ "Выбрать лучший профиль": "Select the best profile",
+ "Нет измеренных профилей": "No measured profiles",
+ "ср. {0}": "avg {0}"
 }

@@ -113,6 +113,7 @@ object DiagnosticSnapshot {
             add("vpn_snapshot_backend=${snapshot?.backend?.ifBlank { "unknown" } ?: "unknown"}")
             add("vpn_snapshot_country=${snapshot?.country?.ifBlank { "unknown" } ?: "unknown"}")
             add("direct_snapshot_country=${directSnapshot?.country?.ifBlank { "unknown" } ?: "unknown"}")
+            add("smart_nodes=${safe { ImportedProfileCatalog.smartSummary(context, clientData) }}")
             add("last_transport_notice=${safe { clientData.getLastTransportNotice().ifBlank { "-" } }}")
             add("logging=${safe { clientData.getDiagnosticLogSettingsSummary() }}")
             add("")

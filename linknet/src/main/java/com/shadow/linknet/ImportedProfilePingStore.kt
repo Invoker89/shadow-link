@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
 import java.util.concurrent.Executors
@@ -37,8 +38,16 @@ object ImportedProfilePingStore {
     private const val PREFS = "imported_profile_pings"
     private const val KEY = "pings"
 
-    /** Одна запись кэша: результат и момент, когда он получен (мс от epoch). */
-    data class Entry(val pingMs: Int, val measuredAt: Long)
+    /**
+     * Одна запись кэша: последний результат, момент получения (мс от epoch) и
+     * окно последних замеров для оценки стабильности. Старые записи без окна
+     * читаются как один замер [pingMs].
+     */
+    data class Entry(
+        val pingMs: Int,
+        val measuredAt: Long,
+        val samples: List<Int> = emptyList(),
+    )
 
     /** Цель замера: что и как мерить. */
     data class Target(val id: String, val host: String, val port: Int, val tcp: Boolean)
@@ -64,12 +73,30 @@ object ImportedProfilePingStore {
             while (keys.hasNext()) {
                 val key = keys.next()
                 val item = root.optJSONObject(key) ?: continue
-                result[key] = Entry(item.optInt("ms", ImportedProfileRules.NOT_MEASURABLE), item.optLong("at", 0L))
+                val pingMs = item.optInt("ms", ImportedProfileRules.NOT_MEASURABLE)
+                result[key] = Entry(
+                    pingMs = pingMs,
+                    measuredAt = item.optLong("at", 0L),
+                    samples = readSamples(item.optJSONArray("samples"), pingMs),
+                )
             }
             result
         } catch (_: Exception) {
             emptyMap()
         }
+    }
+
+    private fun readSamples(array: JSONArray?, pingMs: Int): List<Int> {
+        val parsed = ArrayList<Int>()
+        if (array != null) {
+            val from = (array.length() - ImportedProfileRules.SAMPLE_WINDOW).coerceAtLeast(0)
+            for (i in from until array.length()) {
+                val value = array.optInt(i, ImportedProfileRules.NOT_MEASURABLE)
+                if (value != ImportedProfileRules.NOT_MEASURABLE) parsed += value
+            }
+        }
+        if (parsed.isEmpty() && pingMs != ImportedProfileRules.NOT_MEASURABLE) parsed += pingMs
+        return parsed
     }
 
     /** Записывает результат в фоне; вызывать можно с главного потока. */
@@ -78,10 +105,20 @@ object ImportedProfilePingStore {
         io.execute {
             try {
                 val current = readAll(appContext).toMutableMap()
-                current[id] = Entry(pingMs, measuredAt)
+                val previous = current[id]
+                val samples = ImportedProfileRules.appendSample(previous?.samples.orEmpty(), pingMs)
+                current[id] = Entry(pingMs, measuredAt, samples)
                 val root = JSONObject()
                 for ((key, entry) in current) {
-                    root.put(key, JSONObject().put("ms", entry.pingMs).put("at", entry.measuredAt))
+                    val samplesJson = JSONArray()
+                    entry.samples.forEach { samplesJson.put(it) }
+                    root.put(
+                        key,
+                        JSONObject()
+                            .put("ms", entry.pingMs)
+                            .put("at", entry.measuredAt)
+                            .put("samples", samplesJson),
+                    )
                 }
                 prefs(appContext).edit().putString(KEY, root.toString()).apply()
             } catch (_: Exception) {

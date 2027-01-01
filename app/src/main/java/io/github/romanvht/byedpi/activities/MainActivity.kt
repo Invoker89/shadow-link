@@ -604,18 +604,39 @@ class MainActivity : BaseActivity() {
     }
 
     private fun showDiagnostics() {
-        val headerReport = DiagnosticUtils.buildRuntimeHeader(this)
-        val baseReport = DiagnosticUtils.buildReport(this)
         Toast.makeText(this, R.string.diag_block_checking, Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch {
-            val blockReport = withContext(Dispatchers.IO) {
-                val baseline = io.github.romanvht.byedpi.utility.BlockDiagnostics.report(applicationContext)
-                val through = io.github.romanvht.byedpi.utility.BlockDiagnostics.reportThroughVpn(applicationContext)
-                baseline + "\n\n" + through
+            val report = withContext(Dispatchers.IO) {
+                val appContext = applicationContext
+                val headerReport = DiagnosticUtils.buildRuntimeHeader(appContext)
+                val baseReport = DiagnosticUtils.buildReport(appContext)
+                val blockReport = run {
+                    val baseline = io.github.romanvht.byedpi.utility.BlockDiagnostics.report(appContext)
+                    val through = io.github.romanvht.byedpi.utility.BlockDiagnostics.reportThroughVpn(appContext)
+                    baseline + "\n\n" + through
+                }
+                // Сводка «умных узлов» Link NET: какие импортированные профили
+                // измерены и какой из них сейчас лучший по стабильности и задержке.
+                val smartReport = runCatching {
+                    val clientData = com.shadow.linknet.ClientData(appContext)
+                    appContext.getString(R.string.diag_smart_nodes_header) + ": " +
+                        com.shadow.linknet.ImportedProfileCatalog.smartSummary(appContext, clientData)
+                }.getOrDefault("")
+                buildString {
+                    append(headerReport)
+                    append("\n\n")
+                    append(baseReport)
+                    append("\n\n")
+                    append(blockReport)
+                    if (smartReport.isNotBlank()) {
+                        append("\n\n")
+                        append(smartReport)
+                    }
+                }
             }
             if (isFinishing || isDestroyed) return@launch
-            showDiagnosticsDialog(headerReport + "\n\n" + baseReport + "\n\n" + blockReport)
+            showDiagnosticsDialog(report)
         }
     }
 
