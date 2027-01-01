@@ -300,31 +300,31 @@ internal class RelaySpaceScene(
 
     private fun drawPlanet(c: Canvas, w: Float, h: Float, rng: Random) {
         val kind = when (planetKey) {
-            nova -> saturn
-            ru -> jupiter
-            masque -> neptune
-            opera -> mars
-            proton -> uranus
-            tor -> pluto
-            dns -> mercury
-            else -> earth
+            "nova" -> "saturn"
+            "ru" -> "jupiter"
+            "masque" -> "neptune"
+            "opera" -> "mars"
+            "proton" -> "uranus"
+            "tor" -> "pluto"
+            "dns" -> "mercury"
+            else -> "earth"
         }
         val cx = w * 0.80f
         val cy = h * 0.205f
         val r = when (kind) {
-            saturn -> w * 0.255f
-            uranus -> w * 0.275f
-            jupiter, earth -> w * 0.315f
+            "saturn" -> w * 0.255f
+            "uranus" -> w * 0.275f
+            "jupiter", "earth" -> w * 0.315f
             else -> w * 0.325f
         }
 
         val glowRgb = when (kind) {
-            earth -> intArrayOf(90, 160, 235)
-            neptune -> intArrayOf(70, 130, 255)
-            uranus -> intArrayOf(140, 228, 236)
-            mars -> intArrayOf(224, 126, 86)
-            jupiter -> intArrayOf(224, 178, 130)
-            saturn -> intArrayOf(226, 204, 154)
+            "earth" -> intArrayOf(90, 160, 235)
+            "neptune" -> intArrayOf(70, 130, 255)
+            "uranus" -> intArrayOf(140, 228, 236)
+            "mars" -> intArrayOf(224, 126, 86)
+            "jupiter" -> intArrayOf(224, 178, 130)
+            "saturn" -> intArrayOf(226, 204, 154)
             else -> null
         }
         if (glowRgb != null) {
@@ -343,7 +343,7 @@ internal class RelaySpaceScene(
             c.drawCircle(cx, cy, r * 1.18f, glow)
         }
 
-        if (kind == saturn || kind == uranus) drawRing(c, cx, cy, r, kind)
+        if (kind == "saturn" || kind == "uranus") drawRing(c, cx, cy, r, kind)
 
         // Планета рендерится процедурно попиксельно (сфера, текстура, свет)
         // и кэшируется в bitmap: см. RelayPlanetRenderer.
@@ -358,7 +358,7 @@ internal class RelaySpaceScene(
             )
         }
 
-        if (kind == saturn || kind == uranus) {
+        if (kind == "saturn" || kind == "uranus") {
             c.save()
             // Передняя половина кольца — только ниже центра планеты.
             c.clipRect(0f, cy, w, h)
@@ -369,7 +369,7 @@ internal class RelaySpaceScene(
 
     private fun drawRing(c: Canvas, cx: Float, cy: Float, r: Float, kind: String) {
         c.save()
-        if (kind == saturn) {
+        if (kind == "saturn") {
             c.rotate(-17f, cx, cy)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
             val rings = arrayOf(

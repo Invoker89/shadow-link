@@ -412,7 +412,7 @@ internal object RelayPlanetRenderer {
             out[2] = lerp(out[2], 210f, k)
         }
         // Тёмный экваториальный пояс.
-        val belt = 1f - ((lat + 0.36f).abs() / 0.22f).coerceIn(0f, 1f)
+        val belt = 1f - (abs(lat + 0.36f) / 0.22f).coerceIn(0f, 1f)
         if (belt > 0f) {
             val k = belt * 0.26f
             out[0] = lerp(out[0], 74f, k)
