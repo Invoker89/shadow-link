@@ -367,7 +367,7 @@ class MainActivity : BaseActivity() {
         binding.statusButtonCard.setOnFocusChangeListener { _, hasFocus ->
             // Окантовка кнопки-Луны прозрачная; тонкое кольцо фокуса — только
             // при управлении с клавиатуры/пульта (не в сенсорном режиме).
-            if (hasFocus && !isInTouchMode) {
+            if (hasFocus && !binding.root.isInTouchMode()) {
                 binding.statusButtonCard.strokeWidth = 10
                 binding.statusButtonCard.strokeColor = android.graphics.Color.argb(100, 0, 0, 0)
             } else {
