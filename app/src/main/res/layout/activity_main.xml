@@ -118,6 +118,97 @@
             </com.google.android.material.card.MaterialCardView>
         </FrameLayout>
 
+        <!-- Статус, адрес и стратегия — по центру промежутка между Луной и тарелкой -->
+        <LinearLayout
+            android:id="@+id/center_status_wrap"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_centerHorizontal="true"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <com.shadow.linknet.StrokeTextView
+                android:id="@+id/status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:letterSpacing="0.14"
+                android:textAllCaps="true"
+                android:textColor="@color/shadow_danger"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                tools:text="@string/vpn_disconnected" />
+
+            <TextView
+                android:id="@+id/proxy_address"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/shadow_text_dim"
+                android:textSize="13sp"
+                tools:text="127.0.0.1:1080" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/strategy_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/shadow_surface"
+                app:cardElevation="0dp"
+                app:cardUseCompatPadding="true"
+                app:shapeAppearanceOverlay="@style/PillCard"
+                app:strokeColor="@color/shadow_stroke"
+                app:strokeWidth="1dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingStart="18dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="8dp">
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/strategy_button_name"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:maxWidth="260dp"
+                        android:textColor="@color/shadow_cyan"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="strategy_name"
+                        tools:visibility="visible" />
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/strategy_button_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:maxWidth="260dp"
+                        android:textColor="@color/shadow_text"
+                        android:textSize="12sp"
+                        tools:text="-f-200 -Qr -s3:5+sm" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+
+
         <!-- Нижний блок: переключатель DPI/Туннель и плитки -->
         <LinearLayout
             android:id="@+id/bottom_panel"
@@ -128,94 +219,6 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:paddingBottom="16dp">
-
-            <LinearLayout
-                android:id="@+id/dpi_status_wrap"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:gravity="center_horizontal"
-                android:orientation="vertical">
-
-                <com.shadow.linknet.StrokeTextView
-                    android:id="@+id/status_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:letterSpacing="0.14"
-                    android:textAllCaps="true"
-                    android:textColor="@color/shadow_danger"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    tools:text="@string/vpn_disconnected" />
-
-                <TextView
-                    android:id="@+id/proxy_address"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textColor="@color/shadow_text_dim"
-                    android:textSize="13sp"
-                    tools:text="127.0.0.1:1080" />
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/strategy_button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:visibility="gone"
-                    app:cardBackgroundColor="@color/shadow_surface"
-                    app:cardElevation="0dp"
-                    app:cardUseCompatPadding="true"
-                    app:shapeAppearanceOverlay="@style/PillCard"
-                    app:strokeColor="@color/shadow_stroke"
-                    app:strokeWidth="1dp"
-                    tools:visibility="visible">
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="8dp">
-
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/strategy_button_name"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:gravity="center"
-                            android:maxLines="1"
-                            android:maxWidth="260dp"
-                            android:textColor="@color/shadow_cyan"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:visibility="gone"
-                            tools:text="strategy_name"
-                            tools:visibility="visible" />
-
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/strategy_button_text"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:gravity="center"
-                            android:maxLines="2"
-                            android:maxWidth="260dp"
-                            android:textColor="@color/shadow_text"
-                            android:textSize="12sp"
-                            tools:text="-f-200 -Qr -s3:5+sm" />
-
-                    </LinearLayout>
-
-                </com.google.android.material.card.MaterialCardView>
-            </LinearLayout>
 
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/mode_toggle_group"
