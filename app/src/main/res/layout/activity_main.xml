@@ -106,12 +106,10 @@
 
                 <ImageView
                     android:id="@+id/status_button_icon"
-                    android:layout_width="116dp"
-                    android:layout_height="116dp"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/bg_moon_power_icon"
                     android:contentDescription="@string/vpn_connect"
-                    android:padding="28dp"
                     android:src="@drawable/ic_power"
                     app:tint="@color/shadow_cyan" />
 

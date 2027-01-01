@@ -2913,10 +2913,9 @@ class MainActivity : AppCompatActivity() {
         // остальные молчат.
         (mainRegionGroup as? FlowRadioGroup)?.let { group ->
             group.rowPlan = ConnectionSelectorPolicy.ROWS
-            // Владелец попросил левый край и ровные ряды: у центрированных полос
-            // 3/2/1 левый край «лесенкой», а при одной ширине кнопок колонки
-            // соседних строк встают друг под друга.
-            group.alignRowsToStart = true
+            // Два ряда по четыре чипа с одинаковой шириной кнопок: центрируем
+            // блок по горизонтали экрана, чтобы он стоял ровно по середине.
+            group.alignRowsToStart = false
             group.uniformItemWidth = true
         }
         (mainSubRegionGroup as? FlowRadioGroup)?.let { group ->
