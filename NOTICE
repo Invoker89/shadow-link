@@ -22,6 +22,20 @@ Third-party components:
   https://github.com/bol-van/zapret
 
 - Igareck components (GPL-3.0-or-later)
+  https://github.com/igareck/vpn-configs-for-russia
+  (в Link NET — курируемая ссылка на публичную подписку; данные в сборку не входят)
+
+- kort0881/vpn-vless-configs-russia (GPL-3.0)
+  https://github.com/kort0881/vpn-vless-configs-russia
+  (в Link NET — курируемая ссылка на публичную подписку; данные в сборку не входят)
+
+- hamedcode/port-based-v2ray-configs (GPL-3.0)
+  https://github.com/hamedcode/port-based-v2ray-configs
+  (в Link NET — курируемая ссылка на публичную подписку; данные в сборку не входят)
+
+- confeden/auto-warp-config (MIT)
+  https://github.com/confeden/auto-warp-config
+  (источник WARP-конфигов по умолчанию в диалоге подписки)
 
 - tg-ws-proxy (MIT), Copyright (c) 2026 Flowseal
   https://github.com/Flowseal/tg-ws-proxy

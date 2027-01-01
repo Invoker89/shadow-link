@@ -148,8 +148,23 @@ object VlessSubscriptionManager {
                         lastChangedAt = if (changed) now else previous?.lastChangedAt ?: now,
                         lastStatus = if (changed) "обновлена" else "не менялась",
                         knownIdentities = result.configs.map { it.identity },
+                        expireAtSeconds = result.metadata.expireAtSeconds,
+                        uploadBytes = result.metadata.uploadBytes,
+                        downloadBytes = result.metadata.downloadBytes,
+                        totalBytes = result.metadata.totalBytes,
                     )
                 )
+                val expireAt = result.metadata.expireAtSeconds
+                if (expireAt > 0L) {
+                    val remainMs = expireAt * 1000L - now
+                    when {
+                        remainMs <= 0L -> LogManager.log("Подписка VLESS: срок действия истёк.")
+                        remainMs <= 3L * 24 * 60 * 60 * 1000 -> LogManager.log(
+                            "Подписка VLESS: срок действия истекает менее чем через " +
+                                "${(remainMs + 3_600_000L) / 3_600_000L} ч."
+                        )
+                    }
+                }
                 syncSchedule(appContext)
                 LogManager.log(
                     "Подписка VLESS загружена: в подписке ${result.configs.size}, " +

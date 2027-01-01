@@ -125,6 +125,11 @@ data class VlessSubscriptionState(
     val lastChangedAt: Long = 0L,
     val lastStatus: String = "",
     val knownIdentities: List<String> = emptyList(),
+    /** Срок действия подписки из subscription-userinfo, секунды Unix; -1 — не задан. */
+    val expireAtSeconds: Long = -1L,
+    val uploadBytes: Long = -1L,
+    val downloadBytes: Long = -1L,
+    val totalBytes: Long = -1L,
 )
 
 /**
@@ -1826,6 +1831,10 @@ class ClientData(context: Context) {
             lastChangedAt = json.optLong("last_changed_at", 0L),
             lastStatus = json.optString("last_status"),
             knownIdentities = identities,
+            expireAtSeconds = json.optLong("expire_at", -1L),
+            uploadBytes = json.optLong("upload_bytes", -1L),
+            downloadBytes = json.optLong("download_bytes", -1L),
+            totalBytes = json.optLong("total_bytes", -1L),
         )
     }
 
@@ -1842,6 +1851,10 @@ class ClientData(context: Context) {
                 put("last_changed_at", state.lastChangedAt)
                 put("last_status", state.lastStatus)
                 put("known_identities", JSONArray(state.knownIdentities).toString())
+                put("expire_at", state.expireAtSeconds)
+                put("upload_bytes", state.uploadBytes)
+                put("download_bytes", state.downloadBytes)
+                put("total_bytes", state.totalBytes)
             }.toString(),
         )
     }

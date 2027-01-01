@@ -1085,15 +1085,59 @@ class WarpConfigsActivity : AppCompatActivity() {
     private fun describeSubscriptionState(state: VlessSubscriptionState): String {
         val host = runCatching { java.net.URL(state.url).host }.getOrNull().orEmpty()
         val name = state.title.ifBlank { host.ifBlank { state.url } }
+        val now = System.currentTimeMillis()
         val checked = if (state.lastCheckedAt > 0L) {
-            describeAge(System.currentTimeMillis() - state.lastCheckedAt)
+            describeAge(now - state.lastCheckedAt)
         } else {
             "ещё не проверялась"
         }
         val interval = state.updateIntervalHours.takeIf { it > 0 }?.let { ", раз в $it ч" }.orEmpty()
         val status = state.lastStatus.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
-        return "Подписка: $name\nПрофилей: ${clientData.getVlessProfileLinks().size}\n" +
-            "Проверена: $checked$status$interval"
+        val limits = buildList {
+            if (state.expireAtSeconds > 0L) {
+                val remainMs = state.expireAtSeconds * 1000L - now
+                add(
+                    if (remainMs <= 0L) {
+                        "Срок действия: истёк ${describeAge(-remainMs)} назад"
+                    } else {
+                        "Срок действия: ещё ${describeDays(remainMs)}"
+                    }
+                )
+            }
+            if (state.totalBytes > 0L) {
+                val used = maxOf(0L, state.uploadBytes) + maxOf(0L, state.downloadBytes)
+                add("Трафик: ${formatBytes(used)} из ${formatBytes(state.totalBytes)}")
+            }
+        }
+        return buildString {
+            append("Подписка: $name")
+            append("\nПрофилей: ${clientData.getVlessProfileLinks().size}")
+            append("\nПроверена: $checked$status$interval")
+            limits.forEach { append("\n").append(it) }
+        }
+    }
+
+    private fun describeDays(ms: Long): String {
+        val minutes = ms / 60_000L
+        return when {
+            minutes < 60 -> "$minutes мин"
+            minutes < 60 * 24 -> "${minutes / 60} ч"
+            else -> "${minutes / (60 * 24)} дн"
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 0L) return "—"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
+        val tb = gb / 1024.0
+        return when {
+            tb >= 1.0 -> String.format(java.util.Locale.ROOT, "%.2f ТБ", tb)
+            gb >= 1.0 -> String.format(java.util.Locale.ROOT, "%.2f ГБ", gb)
+            mb >= 1.0 -> String.format(java.util.Locale.ROOT, "%.1f МБ", mb)
+            else -> "${bytes / 1024L} КБ"
+        }
     }
 
     private fun describeAge(ageMs: Long): String {
@@ -1107,30 +1151,83 @@ class WarpConfigsActivity : AppCompatActivity() {
     }
 
     private fun showImportUrlDialog() {
+        val sources = SubscriptionSources.builtIn
+        val labels = sources.map { source ->
+            "${source.title}\n${LinkNetLanguage.tr(this, source.note)}"
+        }.toTypedArray() + LinkNetLanguage.tr(this, "Своя ссылка или из буфера")
+        AlertDialog.Builder(this)
+            .setTitle(LinkNetLanguage.tr(this, "Источник подписки"))
+            .setItems(labels) { _, which ->
+                if (which in sources.indices) {
+                    val source = sources[which]
+                    showImportUrlInputDialog(
+                        initialUrl = source.url,
+                        sourceNote = source.note,
+                        publicWarning = source.publicConfigs,
+                    )
+                } else {
+                    showImportUrlInputDialog(
+                        initialUrl = readClipboardSubscriptionUrl(),
+                        sourceNote = null,
+                        publicWarning = true,
+                    )
+                }
+            }
+            .setNegativeButton(LinkNetLanguage.tr(this, "Отмена"), null)
+            .showNova()
+    }
+
+    private fun showImportUrlInputDialog(
+        initialUrl: String,
+        sourceNote: String?,
+        publicWarning: Boolean,
+    ) {
         // Ссылку почти всегда копируют перед открытием диалога, поэтому она и
         // подставляется. Адрес по умолчанию остаётся запасным вариантом, когда в
         // буфере ничего подходящего нет.
         val clipboardUrl = readClipboardSubscriptionUrl()
         val input = EditText(this).apply {
-            setText(clipboardUrl.ifBlank { DEFAULT_WARP_SUBSCRIPTION_URL })
+            setText(initialUrl.ifBlank { clipboardUrl.ifBlank { DEFAULT_WARP_SUBSCRIPTION_URL } })
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             // Текст выделен целиком: вставка своей ссылки заменяет его, а не
             // приписывается к нему. Иначе загружался чужой список, и импорт трёх
             // профилей AWG выглядел как результат вставленной пользователем ссылки.
             setSelection(0, text.length)
         }
+        val hint = buildList {
+            sourceNote?.takeIf { it.isNotBlank() }?.let {
+                add(LinkNetLanguage.tr(this@WarpConfigsActivity, it))
+            }
+            if (publicWarning) {
+                add(LinkNetLanguage.tr(this@WarpConfigsActivity, SubscriptionSources.PUBLIC_WARNING))
+            }
+        }.joinToString("\n")
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 16, 32, 0)
+            if (hint.isNotBlank()) {
+                addView(
+                    TextView(this@WarpConfigsActivity).apply {
+                        text = hint
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#B0B0B0"))
+                        setPadding(0, 0, 0, 12)
+                    }
+                )
+            }
+            addView(input)
+        }
         AlertDialog.Builder(this)
-            .setTitle("Вставить из URL-подписки")
+            .setTitle(LinkNetLanguage.tr(this, "Загрузить из URL-подписки"))
             .setView(
                 ScrollView(this).apply {
-                    setPadding(32, 16, 32, 0)
-                    addView(input)
+                    addView(container)
                 }
             )
-            .setPositiveButton("Загрузить") { _, _ ->
+            .setPositiveButton(LinkNetLanguage.tr(this, "Загрузить")) { _, _ ->
                 importConfigsFromUrl(input.text?.toString().orEmpty())
             }
-            .setNegativeButton("Отмена", null)
+            .setNegativeButton(LinkNetLanguage.tr(this, "Отмена"), null)
             .showNova()
     }
 

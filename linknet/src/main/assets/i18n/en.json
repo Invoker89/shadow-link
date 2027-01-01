@@ -1372,5 +1372,15 @@
  "Фильтровать рекламу и трекеры (AdGuard DNS)": "Filter ads and trackers (AdGuard DNS)",
  "Добавляет правило AdGuard DNS первым в списке: реклама и трекеры блокируются на уровне DNS. Если AdGuard недоступен, сработают остальные правила.": "Adds an AdGuard DNS rule first in the list: ads and trackers are blocked at DNS level. If AdGuard is unreachable, the remaining rules are used.",
  "Экспорт правил DNS": "Export DNS rules",
- "Импорт правил DNS": "Import DNS rules"
+ "Импорт правил DNS": "Import DNS rules",
+ "Своя ссылка или из буфера": "Custom link or from clipboard",
+ "Источник подписки": "Subscription source",
+ "Загрузить из URL-подписки": "Load from subscription URL",
+ "Публичные конфиги бесплатны и не гарантируют конфиденциальность: владелец узла видит ваш IP и посещаемые сайты. Не используйте их для банков, почты и других личных данных.": "Public configs are free and do not guarantee privacy: the node owner can see your IP and visited sites. Do not use them for banking, email or other personal data.",
+ "WARP/AWG-конфиги, обновление ежечасно · MIT · confeden/auto-warp-config": "WARP/AWG configs, updated hourly · MIT · confeden/auto-warp-config",
+ "VLESS для РФ, мобильный набор (~150) · GPL-3.0 · igareck/vpn-configs-for-russia": "VLESS for Russia, mobile set (~150) · GPL-3.0 · igareck/vpn-configs-for-russia",
+ "Полный список VLESS для РФ · GPL-3.0 · igareck/vpn-configs-for-russia": "Full VLESS list for Russia · GPL-3.0 · igareck/vpn-configs-for-russia",
+ "VLESS Reality для обхода белых списков, мобильный набор · GPL-3.0 · igareck/vpn-configs-for-russia": "VLESS Reality for whitelist bypass, mobile set · GPL-3.0 · igareck/vpn-configs-for-russia",
+ "Большой автоматически обновляемый список VLESS (~7800) · GPL-3.0 · kort0881/vpn-vless-configs-russia": "Large auto-updated VLESS list (~7800) · GPL-3.0 · kort0881/vpn-vless-configs-russia",
+ "VLESS-конфиги по портам, обновление каждые 4 ч (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs": "VLESS configs by port, updated every 4 h (~6900) · GPL-3.0 · hamedcode/port-based-v2ray-configs"
 }
