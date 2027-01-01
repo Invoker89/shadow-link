@@ -16,6 +16,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.view.ContextThemeWrapper
 import android.widget.RemoteViews
+import java.util.Locale
 
 /**
  * Виджет рабочего стола: две круглые кнопки, одно касание на действие.
@@ -65,7 +66,9 @@ class LinkNetWidgetProvider : AppWidgetProvider() {
     }
 
     private fun buildViews(context: Context): RemoteViews {
-        val connected = isTunnelUp(ClientData(context))
+        val clientData = ClientData(context)
+        val state = clientData.getServiceState()
+        val connected = state == LinkNetVpnService.STATE_CONNECTED || state == LinkNetVpnService.STATE_CONNECTING
         return RemoteViews(context.packageName, R.layout.widget_nova).apply {
             // Круг живёт в `src`, а не в фоне: фон рисуется по размеру вида и
             // обрезается, когда лаунчер отводит строку ниже содержимого, а
@@ -74,12 +77,13 @@ class LinkNetWidgetProvider : AppWidgetProvider() {
                 R.id.widget_btn_power,
                 if (connected) R.drawable.widget_btn_power_on else R.drawable.widget_btn_power_off,
             )
+            setTextViewText(R.id.widget_status, widgetStatusText(context, clientData, state))
             setOnClickPendingIntent(R.id.widget_btn_power, buildSelfPendingIntent(context, ACTION_TOGGLE, 7101))
             // Описания для TalkBack в макете — русские заглушки: макет раздувает лаунчер,
             // и перевод интерфейса до него не доходит.
             setContentDescription(
                 R.id.widget_btn_power,
-                LinkNetLanguage.tr(context, "Подключить или отключить Nova"),
+                LinkNetLanguage.tr(context, "Подключить или отключить Link NET"),
             )
             setContentDescription(R.id.widget_btn_next, LinkNetLanguage.tr(context, "Следующий профиль"))
             // Рамка и кнопка «след. профиль» красятся цветами выбранной темы; смена
@@ -99,6 +103,27 @@ class LinkNetWidgetProvider : AppWidgetProvider() {
                 buildSelfPendingIntent(context, ACTION_NEXT_PROFILE, 7102),
             )
         }
+    }
+
+    /**
+     * Строка под кнопками виджета: страна и транспорт при подключении,
+     * «Подключение…» в процессе, «Отключено» в покое.
+     */
+    private fun widgetStatusText(context: Context, clientData: ClientData, state: String): String = when (state) {
+        LinkNetVpnService.STATE_CONNECTED -> {
+            val snapshot = runCatching { clientData.getTunnelUiSnapshot() }.getOrNull()
+            val country = snapshot?.country?.trim().orEmpty()
+                .ifBlank { runCatching { clientData.getLastExitCountry().trim() }.getOrDefault("") }
+            val backend = snapshot?.backend?.trim().orEmpty()
+                .ifBlank { runCatching { clientData.getServiceBackend().trim() }.getOrDefault("") }
+            val parts = ArrayList<String>(2)
+            val label = CountryPresentation.label(context, country)
+            if (label.isNotBlank()) parts.add(label)
+            if (backend.isNotBlank()) parts.add(backend.uppercase(Locale.US))
+            parts.joinToString(" · ").ifBlank { LinkNetLanguage.tr(context, "Подключено") }
+        }
+        LinkNetVpnService.STATE_CONNECTING -> LinkNetLanguage.tr(context, "Подключение…")
+        else -> LinkNetLanguage.tr(context, "Отключено")
     }
 
     private fun mix(a: Int, b: Int, t: Float): Int = Color.argb(
