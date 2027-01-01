@@ -49,11 +49,11 @@
             android:textAllCaps="false" />
 
         <Button
-            android:id="@+id/btn_add_opencode_profile"
+            android:id="@+id/btn_add_preset_profile"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="@string/host_profiles_add_opencode"
+            android:text="@string/host_profiles_add_preset"
             android:textAllCaps="false" />
     </LinearLayout>
 

@@ -451,4 +451,27 @@
     <string name="quic_diag_path_vpn">via Link NET VPN</string>
     <string name="quic_diag_no_ip">could not resolve IP</string>
     <string name="diag_quic_title">QUIC (UDP/443, www.google.com)</string>
+    <string name="host_profiles_add_preset">Service preset…</string>
+    <string name="host_profile_preset_picker_title">Profile presets</string>
+    <string name="host_profile_preset_added">Profile "%1$s" added</string>
+    <string name="host_profile_preset_exists">This preset\'s domains are already in profiles</string>
+    <string name="host_profile_preset_opencode">OpenCode Android</string>
+    <string name="host_profile_preset_chatgpt">ChatGPT / OpenAI</string>
+    <string name="host_profile_preset_claude">Claude / Anthropic</string>
+    <string name="host_profile_preset_discord">Discord</string>
+    <string name="host_profile_preset_youtube">YouTube</string>
+    <string name="host_profile_preset_telegram">Telegram</string>
+    <string name="host_profile_import">Import profiles</string>
+    <string name="host_profile_export">Export profiles</string>
+    <string name="host_profile_import_title">Import profiles</string>
+    <string name="host_profile_import_message">Profiles found: %1$d. Current profiles: %2$d. Merge with current profiles or replace them?</string>
+    <string name="host_profile_import_merge">Merge</string>
+    <string name="host_profile_import_replace">Replace</string>
+    <string name="host_profile_import_empty">No valid profiles found in the file</string>
+    <string name="host_profile_import_failed">Could not read the file</string>
+    <string name="host_profile_import_done">Imported profiles: %1$d</string>
+    <string name="host_profile_import_merged">Added %1$d of %2$d profiles</string>
+    <string name="host_profile_import_all_exist">All domains from the file are already in profiles</string>
+    <string name="host_profile_export_done">Profiles saved to file</string>
+    <string name="host_profile_export_failed">Could not save the file</string>
 </resources>

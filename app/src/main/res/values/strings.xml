@@ -557,4 +557,27 @@
     <string name="quic_diag_path_vpn">через VPN Link NET</string>
     <string name="quic_diag_no_ip">не удалось определить IP</string>
     <string name="diag_quic_title">QUIC (UDP/443, www.google.com)</string>
+    <string name="host_profiles_add_preset">Пресет сервиса…</string>
+    <string name="host_profile_preset_picker_title">Пресеты профилей</string>
+    <string name="host_profile_preset_added">Профиль «%1$s» добавлен</string>
+    <string name="host_profile_preset_exists">Домены этого пресета уже есть в профилях</string>
+    <string name="host_profile_preset_opencode">OpenCode Android</string>
+    <string name="host_profile_preset_chatgpt">ChatGPT / OpenAI</string>
+    <string name="host_profile_preset_claude">Claude / Anthropic</string>
+    <string name="host_profile_preset_discord">Discord</string>
+    <string name="host_profile_preset_youtube">YouTube</string>
+    <string name="host_profile_preset_telegram">Telegram</string>
+    <string name="host_profile_import">Импорт профилей</string>
+    <string name="host_profile_export">Экспорт профилей</string>
+    <string name="host_profile_import_title">Импорт профилей</string>
+    <string name="host_profile_import_message">Найдено профилей: %1$d. Текущих профилей: %2$d. Добавить к текущим или заменить их?</string>
+    <string name="host_profile_import_merge">Добавить</string>
+    <string name="host_profile_import_replace">Заменить</string>
+    <string name="host_profile_import_empty">В файле нет корректных профилей</string>
+    <string name="host_profile_import_failed">Не удалось прочитать файл</string>
+    <string name="host_profile_import_done">Импортировано профилей: %1$d</string>
+    <string name="host_profile_import_merged">Добавлено профилей: %1$d из %2$d</string>
+    <string name="host_profile_import_all_exist">Все домены из файла уже есть в профилях</string>
+    <string name="host_profile_export_done">Профили сохранены в файл</string>
+    <string name="host_profile_export_failed">Не удалось сохранить файл</string>
 </resources>
