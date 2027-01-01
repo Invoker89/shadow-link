@@ -101,8 +101,8 @@
                 app:cardBackgroundColor="#1F070D1A"
                 app:cardCornerRadius="76dp"
                 app:cardElevation="0dp"
-                app:strokeColor="@color/shadow_stroke"
-                app:strokeWidth="1.5dp">
+                app:strokeColor="@android:color/transparent"
+                app:strokeWidth="0dp">
 
                 <ImageView
                     android:id="@+id/status_button_icon"

@@ -365,7 +365,9 @@ class MainActivity : BaseActivity() {
         }
 
         binding.statusButtonCard.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
+            // Окантовка кнопки-Луны прозрачная; тонкое кольцо фокуса — только
+            // при управлении с клавиатуры/пульта (не в сенсорном режиме).
+            if (hasFocus && !isInTouchMode) {
                 binding.statusButtonCard.strokeWidth = 10
                 binding.statusButtonCard.strokeColor = android.graphics.Color.argb(100, 0, 0, 0)
             } else {
@@ -850,7 +852,7 @@ class MainActivity : BaseActivity() {
             connectPending = false
             setBackdropState(TelescopeBackdropView.State.OFF)
             binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
-            binding.statusButtonCard.setStrokeColor(hudCyan)
+            binding.statusButtonCard.setStrokeColor(android.graphics.Color.TRANSPARENT)
             binding.statusButtonIcon.setColorFilter(hudCyan)
             binding.statusText.setText(R.string.mode_tunnel_status)
             styleStatusGlow(hudCyan, hudCyan)
@@ -874,7 +876,7 @@ class MainActivity : BaseActivity() {
                     else TelescopeBackdropView.State.OFF
                 )
                 binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
-                binding.statusButtonCard.setStrokeColor(hudDanger)
+                binding.statusButtonCard.setStrokeColor(android.graphics.Color.TRANSPARENT)
                 binding.statusButtonIcon.setColorFilter(hudDanger)
 
                 when (preferences.mode()) {
@@ -893,7 +895,7 @@ class MainActivity : BaseActivity() {
                 connectPending = false
                 setBackdropState(TelescopeBackdropView.State.CONNECTED)
                 binding.statusButtonCard.setCardBackgroundColor(hudMoonGlass)
-                binding.statusButtonCard.setStrokeColor(hudMint)
+                binding.statusButtonCard.setStrokeColor(android.graphics.Color.TRANSPARENT)
                 binding.statusButtonIcon.setColorFilter(hudMint)
 
                 when (mode) {
