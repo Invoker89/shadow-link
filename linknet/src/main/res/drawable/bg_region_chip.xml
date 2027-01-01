@@ -34,7 +34,7 @@
     -->
     <item android:state_checked="true">
         <shape android:shape="rectangle">
-            <solid android:color="#16204A" />
+            <solid android:color="#12283C" />
             <!-- Половина высоты кнопки (36dp) — то есть настоящий овал, а не
                  скруглённый прямоугольник. -->
             <corners android:radius="100dp" />
@@ -48,10 +48,10 @@
     -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#0E1430" />
+            <solid android:color="#0C1119" />
             <stroke
                 android:width="1dp"
-                android:color="#26305A" />
+                android:color="#1E2A3A" />
             <!-- Половина высоты кнопки (36dp) — то есть настоящий овал, а не
                  скруглённый прямоугольник. -->
             <corners android:radius="100dp" />

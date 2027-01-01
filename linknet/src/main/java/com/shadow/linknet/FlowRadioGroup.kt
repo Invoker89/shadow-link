@@ -145,21 +145,15 @@ class FlowRadioGroup @JvmOverloads constructor(
         // читался как доступный.
         val fade = checked?.alpha ?: 1f
 
-        // Ореол — под кнопками: подложка самой кнопки полупрозрачная, и свет
-        // должен лежать на фоне, а не поверх подписи.
-        if (checked != null) {
-            haloFor(checked.width, checked.height)?.let {
-                haloPaint.alpha = (255 * fade).toInt().coerceIn(0, 255)
-                canvas.drawBitmap(it, checked.left - haloPad, checked.top - haloPad, haloPaint)
-            }
-        }
+        // «Теневой ретранслятор»: неоновый ореол вокруг выбранного чипа убран.
+        // Выбор показывают подложка `bg_region_chip` и чёткий тонкий контур ниже.
         super.dispatchDraw(canvas)
         // Ядро — поверх: 1dp обводка тем же цветом. Радиус берётся от **высоты
         // кнопки**, а не константой 18dp: на тесном экране кнопка сжимается до
         // 22dp (`applyRegionChipHeights`), и фиксированный радиус перестал бы
         // совпадать с формой подложки.
         if (checked != null) {
-            val w = 1f * resources.displayMetrics.density
+            val w = 1.5f * resources.displayMetrics.density
             // Порядок обязателен: `color` перезаписывает и альфа-канал, поэтому
             // альфа ставится после цвета. Восстанавливать её не надо — цвет
             // присваивается заново на каждом кадре.
