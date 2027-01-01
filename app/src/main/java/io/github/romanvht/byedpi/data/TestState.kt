@@ -19,4 +19,8 @@ data class TestState(
     /** Блок доводки Blockcheck2: текущая (1..total), 0 = не идёт. */
     val tuningCurrent: Int = 0,
     val tuningTotal: Int = 0,
+    /** Размер быстрой группы команд в текущем запуске (0 — обычный режим). */
+    val quickLimit: Int = 0,
+    /** Время старта запуска (System.currentTimeMillis) для оценки оставшегося времени. */
+    val runStartedAtMs: Long = 0L,
 )

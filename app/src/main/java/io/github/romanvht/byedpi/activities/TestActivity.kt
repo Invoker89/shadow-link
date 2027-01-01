@@ -23,6 +23,8 @@ import io.github.romanvht.byedpi.adapters.StrategyResultAdapter
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.StrategyResult
+import io.github.romanvht.byedpi.data.TestHistoryEntry
+import io.github.romanvht.byedpi.data.TestHistoryStore
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.ewenloy.tgws.EwenloyTgWsServiceExtension
 import io.github.romanvht.byedpi.ewenloy.tgws.NativeProxy
@@ -166,6 +168,9 @@ class TestActivity : BaseActivity() {
                 getString(R.string.test_tuning, state.tuningCurrent, state.tuningTotal)
             state.isRunning && state.verificationTotal > 0 ->
                 getString(R.string.test_verifying, state.verificationCurrent, state.verificationTotal)
+            state.isRunning && state.currentStrategy > 0 &&
+                state.quickLimit > 0 && state.currentStrategy <= state.quickLimit ->
+                getString(R.string.test_quick_process, state.currentStrategy, state.quickLimit)
             state.isRunning && state.currentStrategy > 0 -> getString(R.string.test_process, state.currentStrategy, state.strategies.size)
             state.isRunning -> ""
             state.failed || state.wasInterrupted -> getString(R.string.test_proxy_error)
@@ -174,11 +179,17 @@ class TestActivity : BaseActivity() {
             state.strategies.isNotEmpty() -> getString(R.string.test_complete)
             else -> ""
         }
+        val meta = if (state.isRunning) formatProgressMeta(state) else ""
+        val progressWithMeta = when {
+            baseProgress.isEmpty() -> meta
+            meta.isEmpty() -> baseProgress
+            else -> "$baseProgress\n$meta"
+        }
         val notice = state.notice
         progressTextView.text = when {
-            notice.isNullOrBlank() -> baseProgress
-            baseProgress.isEmpty() -> notice
-            else -> "$baseProgress\n$notice"
+            notice.isNullOrBlank() -> progressWithMeta
+            progressWithMeta.isEmpty() -> notice
+            else -> "$progressWithMeta\n$notice"
         }
         disclaimerTextView.visibility = if (state.wasInterrupted || (!state.isRunning && state.strategies.isEmpty())) View.VISIBLE else View.GONE
         disclaimerTextView.text = getString(if (state.wasInterrupted) R.string.test_crash else R.string.test_disclaimer)
@@ -216,6 +227,42 @@ class TestActivity : BaseActivity() {
         if (reorder) strategyAdapter.updateStrategies(strategies)
     }
 
+    private fun formatProgressMeta(state: TestState): String {
+        if (state.runStartedAtMs <= 0L) return ""
+        val elapsedMs = (System.currentTimeMillis() - state.runStartedAtMs).coerceAtLeast(0L)
+        val elapsed = formatDuration(elapsedMs)
+        val inStrategyPhase = state.tuningTotal == 0 && state.verificationTotal == 0
+        val quickPhase = inStrategyPhase && state.quickLimit > 0 &&
+            state.currentStrategy in 1..state.quickLimit
+        val plannedTotal = if (quickPhase) state.quickLimit else state.strategies.size
+        val completed = state.strategies.count { it.isCompleted }
+        val remaining = (plannedTotal - completed).coerceAtLeast(0)
+        val etaMs = if (inStrategyPhase && completed > 0 && remaining > 0) {
+            elapsedMs / completed * remaining
+        } else {
+            null
+        }
+        return if (etaMs != null) {
+            getString(
+                R.string.test_progress_meta,
+                getString(R.string.test_elapsed, elapsed),
+                getString(R.string.test_eta, formatDuration(etaMs)),
+            )
+        } else {
+            getString(R.string.test_elapsed, elapsed)
+        }
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(
+            java.util.Locale.ROOT,
+            "%d:%02d",
+            totalSeconds / 60L,
+            totalSeconds % 60L,
+        )
+    }
+
     private fun addToHistory(command: String) {
         if (isTesting) return
 
@@ -243,16 +290,42 @@ class TestActivity : BaseActivity() {
 
     private fun showHistoryDialog() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val entries = io.github.romanvht.byedpi.data.TestHistoryStore.load(applicationContext)
+            val entries = TestHistoryStore.load(applicationContext)
             val text = if (entries.isEmpty()) {
                 getString(R.string.test_history_empty)
             } else {
                 val fmt = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
-                entries.joinToString("\n\n") { e ->
-                    val time = fmt.format(java.util.Date(e.timeMs))
-                    val net = if (e.network == "mobile") "mobile" else e.network
-                    "$time · $net · ${e.sites} sites · ${e.success}/${e.total}\n${e.command}"
-                }
+                entries.groupBy { it.timeMs }
+                    .entries
+                    .sortedByDescending { it.key }
+                    .take(10)
+                    .joinToString("\n\n") { (timeMs, run) ->
+                        val sorted = run.sortedWith(
+                            compareBy<TestHistoryEntry> { if (it.rank > 0) it.rank else Int.MAX_VALUE }
+                        ).take(5)
+                        val first = sorted.first()
+                        val net = if (first.network == "mobile") "mobile" else "wifi"
+                        val header = "${fmt.format(java.util.Date(timeMs))} · $net · ${first.sites} sites"
+                        val lines = sorted.joinToString("\n") { e ->
+                            val flags = buildString {
+                                append("${e.success}/${e.total}")
+                                if (e.score > 0) append(" · score ${e.score}")
+                                e.videoOk?.let { ok ->
+                                    append(if (ok) " · video ${e.videoKbps} KB/s" else " · video FAIL")
+                                }
+                                e.quicOk?.let { ok ->
+                                    append(
+                                        if (ok) " · QUIC OK"
+                                        else if (e.quicVersionNegotiation) " · QUIC VN"
+                                        else " · QUIC FAIL"
+                                    )
+                                }
+                            }
+                            val rank = if (e.rank > 0) "#${e.rank} " else ""
+                            "$rank$flags\n${e.command}"
+                        }
+                        "$header\n$lines"
+                    }
             }
             withContext(Dispatchers.Main) {
                 if (isFinishing || isDestroyed) return@withContext

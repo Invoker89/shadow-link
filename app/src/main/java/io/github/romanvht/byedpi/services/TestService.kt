@@ -51,6 +51,9 @@ class TestService : Service() {
         private const val LARGE_STREAM_URL =
             "https://mirror.yandex.ru/debian/ls-lR.gz"
         private const val HISTORY_CANDIDATES = 8
+        private const val QUICK_HISTORY_CANDIDATES = 3
+        private const val QUICK_MAX_CANDIDATES = 4
+        private const val HISTORY_MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000L
         private val mutableState = MutableStateFlow(TestState())
         private val resultsLock = Any()
         val state: StateFlow<TestState> = mutableState.asStateFlow()
@@ -60,9 +63,25 @@ class TestService : Service() {
         @Volatile
         private var singleRunRequested = false
 
-        fun start(context: Context, auto: Boolean = false, single: Boolean = false) {
+        @Volatile
+        private var quickRunRequested = false
+
+
+        /**
+         * @param auto автоподбор с применением лучшей стратегии.
+         * @param quick быстрый авто-режим: сначала проверить сохранённые для этой
+         *        сети стратегии и текущую; при сильном результате не гонять весь
+         *        список, иначе автоматически продолжить полный перебор.
+         */
+        fun start(
+            context: Context,
+            auto: Boolean = false,
+            single: Boolean = false,
+            quick: Boolean = false,
+        ) {
             if (isRunning) return
             singleRunRequested = single && !auto
+            quickRunRequested = quick && auto
             ServiceManager.refresh(context)
             val previous = state.value
             val autoApply = auto || context.getPreferences().getBoolean(PREF_AUTO_APPLY, false)
@@ -76,6 +95,8 @@ class TestService : Service() {
                 notice = null,
                 autoApply = autoApply,
                 appliedCommand = null,
+                quickLimit = 0,
+                runStartedAtMs = System.currentTimeMillis(),
             )
             try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java).setAction(START_ACTION))
@@ -362,6 +383,8 @@ class TestService : Service() {
                     return@launch
                 }
                 strategies.addAll(options.commands.map { StrategyResult(command = it) })
+                val quickLimit = if (options.quick) options.quickCount.coerceIn(0, strategies.size) else 0
+                mutableState.value = state.value.copy(quickLimit = quickLimit)
                 prepared = true
                 getPreferences().edit(commit = true) { putBoolean("is_test_running", true) }
                 publish(strategies, 0)
@@ -382,20 +405,58 @@ class TestService : Service() {
                     }
                 }
 
-                for ((index, strategy) in strategies.withIndex()) {
+                var testedCount = 0
+                var quickDecided = false
+                var quickAccepted = false
+                val totalPlanned = strategies.size
+                var strategyIndex = 0
+                while (strategyIndex < strategies.size) {
                     ensureActive()
+                    val strategy = strategies[strategyIndex]
                     currentStrategy = strategy
                     strategy.totalRequests = options.sites.size * options.requestsCount
-                    publish(strategies, index + 1)
-                    val configuration = configurations[index].getOrNull()
+                    publish(strategies, strategyIndex + 1)
+                    val configuration = configurations[strategyIndex].getOrNull()
                     if (configuration == null || !checkStrategy(strategy, strategies, configuration, options)) {
                         resetStrategyResult(strategy, options)
                     }
                     strategy.isCompleted = true
+                    testedCount += 1
+                    strategyIndex += 1
                     publish(strategies)
                     saveResults(strategies)
                     stopEngine()
                     currentStrategy = null
+
+                    if (quickLimit > 0 && !quickDecided && testedCount <= quickLimit) {
+                        val quickBest = pickBest(strategies)
+                        if (quickBest != null && isQuickAcceptable(quickBest)) {
+                            quickDecided = true
+                            quickAccepted = true
+                            while (strategies.size > testedCount) strategies.removeAt(strategies.lastIndex)
+                            while (configurations.size > testedCount) configurations.removeAt(configurations.lastIndex)
+                            notice = listOfNotNull(
+                                notice,
+                                getString(R.string.test_quick_accepted, testedCount, totalPlanned),
+                            ).joinToString("\n")
+                            mutableState.value = state.value.copy(
+                                notice = notice,
+                                strategies = snapshot(strategies),
+                            )
+                            publish(strategies, 0)
+                            break
+                        }
+                        if (testedCount == quickLimit && quickLimit < totalPlanned) {
+                            quickDecided = true
+                            notice = listOfNotNull(
+                                notice,
+                                getString(R.string.test_quick_fallback),
+                            ).joinToString("\n")
+                            mutableState.value = state.value.copy(notice = notice)
+                            publish(strategies, 0)
+                        }
+                    }
+
                     // Ранний выход для провальной стратегии: скорость уже не меряем
                     // (см. checkStrategy), а паузу перед следующей не держим.
                     if (strategy.successCount > 0) delay(options.delaySec * 500L)
@@ -403,7 +464,8 @@ class TestService : Service() {
 
                 // Blockcheck2-доводка: генерируем варианты вокруг лучшей стратегии
                 // и проверяем их тем же полным критерием, не меняя зачёт.
-                if (options.blockcheck) {
+                // В быстром авто-режиме уже есть сильный результат — доводка не нужна.
+                if (options.blockcheck && !quickAccepted) {
                     val best = pickBest(strategies)
                     val tunedCommands = if (best != null) {
                         BlockcheckTuner.generate(
@@ -498,6 +560,7 @@ class TestService : Service() {
                             .take(5)
                     )
                 }.distinctBy { it.index }.take(10)
+                    .let { if (quickAccepted) emptyList<IndexedValue<StrategyResult>>() else it }
                 if (topCandidates.size > 1) {
                     for ((order, indexed) in topCandidates.withIndex()) {
                         ensureActive()
@@ -747,6 +810,20 @@ class TestService : Service() {
         return notFailedVideo
             .sortedWith(bestStrategyComparator)
             .firstOrNull()
+    }
+
+    /**
+     * Достаточно ли хорош результат быстрой группы, чтобы не проверять остальные
+     * стратегии. Требуем подтверждённое видео (или потоковый тест, если видео-URL
+     * не разрешился), высокий процент успешных сайтов и работающий InnerTube API.
+     */
+    private fun isQuickAcceptable(strategy: StrategyResult): Boolean {
+        if (strategy.command.isBlank() || strategy.successCount <= 0 || strategy.totalRequests <= 0) return false
+        if (strategy.youTubeApiFailed()) return false
+        if (strategy.successPercentage < 80) return false
+        if (strategy.videoOk == true) return true
+        if (strategy.videoOk == false) return false
+        return strategy.streamOk == true
     }
 
     private suspend fun applyBestStrategy(command: String, wasRunning: Boolean) {
@@ -1226,8 +1303,48 @@ class TestService : Service() {
         val currentCommand = runCatching { prefs.getCmdArgs().trim() }.getOrDefault("")
         fun normalizeCommand(raw: String): String =
             raw.trim().replace("{sni}", "\"${sniValue}\"")
+        val network = NetworkProfileUtils.activeType(applicationContext)
+        val now = System.currentTimeMillis()
+        val failedCommands: Set<String> = runCatching {
+            StrategyAutopilot.recentlyFailedCommands(applicationContext, network)
+        }.getOrDefault(emptySet())
+        val historyEntries: List<TestHistoryEntry> = if (single) emptyList() else runCatching {
+            TestHistoryStore.load(applicationContext)
+        }.getOrDefault(emptyList())
+        val networkHistory = historyEntries
+            .asSequence()
+            .filter { it.command.isNotBlank() }
+            .filter {
+                val type = if (it.network.trim().equals("mobile", ignoreCase = true)) "mobile" else "wifi"
+                type == network
+            }
+            .filter { now - it.timeMs <= HISTORY_MAX_AGE_MS }
+            .sortedWith(
+                compareByDescending<TestHistoryEntry> { it.timeMs }
+                    .thenBy { if (it.rank > 0) it.rank else Int.MAX_VALUE }
+            )
+            .map { normalizeCommand(it.command) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+        val currentNormalized = normalizeCommand(currentCommand)
+        val autoApply = state.value.autoApply
+        val quickEligible = quickRunRequested && autoApply && !single
+        val quickCandidates = if (quickEligible) {
+            buildList {
+                addAll(networkHistory.filter { it !in failedCommands }.take(QUICK_HISTORY_CANDIDATES))
+                if (currentNormalized.isNotEmpty() &&
+                    currentNormalized !in failedCommands &&
+                    none { it == currentNormalized }
+                ) {
+                    add(currentNormalized)
+                }
+            }.take(QUICK_MAX_CANDIDATES)
+        } else {
+            emptyList()
+        }
         val commands = if (single) {
-            listOf(normalizeCommand(currentCommand)).filter { it.isNotEmpty() }
+            listOf(currentNormalized).filter { it.isNotEmpty() }
         } else {
             val content = if (userCommands) {
                 prefs.getStringNotNull("byedpi_proxytest_commands", "")
@@ -1240,12 +1357,9 @@ class TestService : Service() {
                     readAssetText("proxytest_strategies.list")
                 }
             }
-            // Уже проверенные на этом устройстве команды (история + текущая)
-            // тоже участвуют в «Подборе». Иначе удачная доведённая стратегия
-            // из прошлого запуска могла быть затёрта исходной base-стратегией,
-            // которая в тесте выглядит так же, а в реальном VPN работает хуже.
-            // Предыдущие команды ставим раньше текущей: при равенстве очков
-            // сохраняется уже показавшая себя стратегия.
+            // Лучшие стратегии прошлых «Подборов» для этой сети и текущая
+            // команда проверяются первыми. Отдельно идут закреплённые/недавние
+            // команды из истории, затем — наборы стратегий.
             val historyCommands = runCatching {
                 val history = HistoryUtils(this@TestService)
                 (history.getPinnedHistory() + history.getHistory())
@@ -1253,10 +1367,24 @@ class TestService : Service() {
                     .filter { it.isNotEmpty() && it != currentCommand }
                     .distinct()
             }.getOrDefault(emptyList()).take(4)
-            val retained = (historyCommands + currentCommand).filter { it.isNotEmpty() }
-            (retained.map(::normalizeCommand) + content.lines().map(::normalizeCommand))
+            val retained = (networkHistory.take(6) + historyCommands.map(::normalizeCommand) + currentNormalized)
                 .filter { it.isNotEmpty() }
                 .distinct()
+            val ordered = (retained + content.lines().map(::normalizeCommand))
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val (fresh, failed) = ordered.partition { it !in failedCommands }
+            val full = fresh + failed
+            if (quickCandidates.isNotEmpty()) {
+                (quickCandidates + full.filterNot { it in quickCandidates }).distinct()
+            } else {
+                full
+            }
+        }
+        val quickCount = if (quickEligible && quickCandidates.isNotEmpty()) {
+            minOf(quickCandidates.size, commands.size)
+        } else {
+            0
         }
         val host = prefs.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
         val port = prefs.getIntStringNotNull("byedpi_proxy_port", 1080)
@@ -1265,7 +1393,6 @@ class TestService : Service() {
         val requestTimeout = prefs.getLongStringNotNull("byedpi_proxytest_timeout", 5).coerceAtLeast(1)
         val requestLimit = prefs.getIntStringNotNull("byedpi_proxytest_limit", 20).coerceAtLeast(1)
         DomainListUtils.syncLists(this)
-        val autoApply = state.value.autoApply
         val sites = if (autoApply) {
             assets.open(AUTO_TARGETS_ASSET).bufferedReader().useLines { lines ->
                 lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -1278,6 +1405,8 @@ class TestService : Service() {
             sites, commands, host, port,
             delaySec, requestsCount, requestTimeout, requestLimit, autoApply,
             blockcheck = blockcheck,
+            quick = quickCount > 0,
+            quickCount = quickCount,
         )
     }
 

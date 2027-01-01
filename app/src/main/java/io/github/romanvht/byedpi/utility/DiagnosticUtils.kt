@@ -8,6 +8,8 @@ import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.core.ByeDpiProxyUIPreferences
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.PrivateDnsState
+import io.github.romanvht.byedpi.data.TestHistoryStore
+import io.github.romanvht.byedpi.services.StrategyAutopilot
 import org.json.JSONObject
 import java.io.File
 
@@ -190,7 +192,39 @@ object DiagnosticUtils {
                 R.string.test_settings_usercommands,
                 yesNo(context, preferences.getBoolean("byedpi_proxytest_usercommands", false))
             ))
-            append(value(context, R.string.domain_lists, activeLists))
+            appendLine(value(context, R.string.domain_lists, activeLists))
+
+            appendLine()
+            appendLine(context.getString(R.string.diagnostic_podbor_history))
+            val history = runCatching { TestHistoryStore.load(context) }.getOrDefault(emptyList())
+            val failedCommands = runCatching { StrategyAutopilot.recentlyFailedCommands(context) }.getOrDefault(emptySet())
+            appendLine(value(
+                context,
+                R.string.diagnostic_autopilot_failed,
+                failedCommands.size.toString(),
+            ))
+            if (history.isEmpty()) {
+                appendLine(context.getString(R.string.test_history_empty))
+            } else {
+                history.take(12).forEach { entry ->
+                    val flags = buildList {
+                        add("${entry.success}/${entry.total}")
+                        if (entry.rank > 0) add("#${entry.rank}")
+                        if (entry.score > 0) add("score=${entry.score}")
+                        entry.videoOk?.let { ok ->
+                            add(if (ok) "video=${entry.videoKbps}KB/s" else "video=FAIL")
+                        }
+                        entry.quicOk?.let { ok ->
+                            add(
+                                if (ok) "QUIC=OK"
+                                else if (entry.quicVersionNegotiation) "QUIC=VN"
+                                else "QUIC=FAIL"
+                            )
+                        }
+                    }.joinToString(" ")
+                    appendLine("- [${entry.network}] $flags: ${entry.command}")
+                }
+            }
         }
     }
 

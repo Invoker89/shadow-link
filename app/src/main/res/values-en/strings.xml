@@ -474,4 +474,12 @@
     <string name="host_profile_import_all_exist">All domains from the file are already in profiles</string>
     <string name="host_profile_export_done">Profiles saved to file</string>
     <string name="host_profile_export_failed">Could not save the file</string>
+    <string name="test_quick_process">Quick mode: %1$d of %2$d</string>
+    <string name="test_quick_accepted">Quick mode: tested %1$d of %2$d strategies</string>
+    <string name="test_quick_fallback">Quick mode found no result — checking the remaining strategies</string>
+    <string name="test_elapsed">elapsed %1$s</string>
+    <string name="test_eta">~%1$s left</string>
+    <string name="test_progress_meta">%1$s · %2$s</string>
+    <string name="diagnostic_podbor_history">Podbor history (latest entries)</string>
+    <string name="diagnostic_autopilot_failed">Recently failed strategies</string>
 </resources>

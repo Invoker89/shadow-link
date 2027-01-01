@@ -546,7 +546,7 @@ class MainActivity : BaseActivity() {
                 if (TestService.isRunning) {
                     Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
                 } else {
-                    TestService.start(this, auto = true)
+                    TestService.start(this, auto = true, quick = true)
                     startActivity(Intent(this, TestActivity::class.java))
                 }
                 true

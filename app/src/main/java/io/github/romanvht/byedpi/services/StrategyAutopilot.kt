@@ -358,8 +358,26 @@ object StrategyAutopilot {
         prefs.edit().putLong(PREF_LAST_AUTO_PODBOR_MS, now).apply()
         setLastEvent(context, EVENT_PODBOR_STARTED)
         Log.i(TAG, "Starting automatic Podbor ($reason)")
-        TestService.start(context, auto = true)
+        TestService.start(context, auto = true, quick = true)
         return true
+    }
+
+    /**
+     * Команды, недавно провалившиеся на этой сети (например, после срабатывания
+     * автопилота). «Подбор» проверяет их в конце, а быстрый режим пропускает.
+     */
+    fun recentlyFailedCommands(
+        context: Context,
+        network: String = NetworkProfileUtils.activeType(context),
+    ): Set<String> {
+        val normalized = normalizeNetwork(network)
+        val now = System.currentTimeMillis()
+        return loadFailed(context)
+            .asSequence()
+            .filter { it.expiresAt > now && normalizeNetwork(it.network) == normalized }
+            .map { it.command.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
     }
 
     private fun loadFailed(context: Context): List<AutopilotFailedEntry> {

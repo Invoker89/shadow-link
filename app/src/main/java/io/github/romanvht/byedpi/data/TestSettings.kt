@@ -14,4 +14,8 @@ data class TestSettings(
     val blockedSites: List<String> = emptyList(),
     /** Blockcheck2-режим: классификация сети + доводка лучшей стратегии. */
     val blockcheck: Boolean = false,
+    /** Быстрый авто-режим: сначала проверить только сохранённые/текущую стратегии. */
+    val quick: Boolean = false,
+    /** Сколько первых команд в [commands] относятся к быстрой проверке. */
+    val quickCount: Int = 0,
 )
