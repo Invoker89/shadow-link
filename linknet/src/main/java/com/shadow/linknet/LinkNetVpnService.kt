@@ -17425,7 +17425,23 @@ class LinkNetVpnService : OperaNativeVpnService() {
             text,
             button,
             collapsed = ClientData(this).isNotificationCollapsed(),
+            canRotateNode = canRotateNotificationNode(),
         )
+    }
+
+    /**
+     * Кнопка «Сменить узел» имеет смысл только когда выбран профиль Link NET
+     * (VLESS-ротация) и в списке больше одного включённого профиля.
+     */
+    private fun canRotateNotificationNode(): Boolean {
+        val tunnelLives = isRunning ||
+            currentState == STATE_CONNECTED ||
+            currentState == STATE_CONNECTING
+        if (!tunnelLives) return false
+        val clientData = ClientData(this)
+        val region = clientData.getExitRegionPreference().trim().lowercase(Locale.ROOT)
+        if (region != ConnectionSelectorPolicy.CHIP_NOVA) return false
+        return clientData.enabledVlessProfileLinks().size > 1
     }
 
     /**

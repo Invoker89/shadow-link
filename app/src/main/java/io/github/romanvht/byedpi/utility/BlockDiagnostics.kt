@@ -5,8 +5,10 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
+import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.services.appStatus
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Inet6Address
@@ -64,23 +66,27 @@ object BlockDiagnostics {
         val sb = StringBuilder()
         val modeLine: String
         val probe: (String) -> String
+        var vpnNetwork: Network? = null
+        var proxyHost = ""
+        var proxyPort = 0
         if (ShadowLinkMode.isTunnel(context)) {
             val cm = context.getSystemService(ConnectivityManager::class.java)
-            val vpnNetwork = cm?.allNetworks?.firstOrNull { network ->
+            val network = cm?.allNetworks?.firstOrNull { network ->
                 cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
             }
-            if (vpnNetwork == null) {
+            if (network == null) {
                 return "=== Проверка через активный режим ===\nVPN-сеть Link NET не найдена (туннель не активен)"
             }
+            vpnNetwork = network
             modeLine = "Через VPN-туннель Link NET:"
-            probe = { host -> probeViaNetwork(vpnNetwork, host, 4500) }
+            probe = { host -> probeViaNetwork(network, host, 4500) }
         } else {
             if (appStatus.first != AppStatus.Running) {
                 return "=== Проверка через активный режим ===\nDPI-режим Shadow NET не активен"
             }
             val prefs = context.getPreferences()
-            val proxyHost = prefs.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
-            val proxyPort = prefs.getIntStringNotNull("byedpi_proxy_port", 1080)
+            proxyHost = prefs.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
+            proxyPort = prefs.getIntStringNotNull("byedpi_proxy_port", 1080)
             modeLine = "Через DPI-прокси $proxyHost:$proxyPort:"
             probe = { host -> probeViaSocks(proxyHost, proxyPort, host, 4500) }
         }
@@ -95,7 +101,67 @@ object BlockDiagnostics {
         } finally {
             pool.shutdownNow()
         }
+        // QUIC-проба тем же путём, которым реально идёт трафик пользователя:
+        // в туннеле — UDP-сокетом, привязанным к VPN-сети Link NET; в DPI —
+        // через SOCKS5 UDP ASSOCIATE локального ciadpi.
+        runCatching {
+            val activeNetwork = vpnNetwork
+            val quicResult = if (activeNetwork != null) {
+                val targetIp = runCatching {
+                    activeNetwork.getAllByName("www.google.com")
+                        .firstOrNull()?.hostAddress?.substringBefore('%')
+                }.getOrNull() ?: systemResolve("www.google.com").firstOrNull()
+                if (targetIp == null) {
+                    null
+                } else {
+                    runBlocking {
+                        QuicProbe.probeViaNetwork(
+                            context.applicationContext,
+                            activeNetwork,
+                            "www.google.com",
+                            targetIp,
+                            2500,
+                        )
+                    }
+                }
+            } else {
+                runBlocking {
+                    QuicProbe.probeViaSocks(
+                        context.applicationContext,
+                        proxyHost,
+                        proxyPort,
+                        timeoutMs = 2500,
+                    )
+                }
+            }
+            val path = if (activeNetwork != null) {
+                context.getString(R.string.quic_diag_path_vpn)
+            } else {
+                context.getString(R.string.quic_diag_path_socks)
+            }
+            sb.appendLine(quicLine(context, path, quicResult))
+        }.onFailure { error ->
+            sb.appendLine("QUIC: FAIL (${error.javaClass.simpleName})")
+        }
         return sb.toString().trim()
+    }
+
+    private fun quicLine(context: Context, path: String, result: QuicProbe.Result?): String {
+        val text = when {
+            result == null -> context.getString(
+                R.string.quic_diag_fail,
+                context.getString(R.string.quic_diag_no_ip),
+                0L,
+            )
+            result.ok -> context.getString(R.string.quic_diag_ok, result.latencyMs)
+            result.versionNegotiation -> context.getString(R.string.quic_diag_vn, result.latencyMs)
+            else -> context.getString(
+                R.string.quic_diag_fail,
+                result.detail ?: "unknown",
+                result.latencyMs,
+            )
+        }
+        return context.getString(R.string.quic_diag_line, path, text)
     }
 
     private fun probeViaNetwork(network: Network, host: String, timeoutMs: Int): String {
@@ -167,7 +233,7 @@ object BlockDiagnostics {
         }
     }
 
-    fun report(): String {
+    fun report(context: Context): String {
         val sb = StringBuilder()
         sb.appendLine("=== Диагностика блокировок (DoH + TCP/TLS по каждому пулу IP) ===")
         val pool = java.util.concurrent.Executors.newFixedThreadPool(HOSTS.size.coerceAtLeast(2))
@@ -193,6 +259,32 @@ object BlockDiagnostics {
             }
         } finally {
             pool.shutdownNow()
+        }
+        runCatching {
+            sb.appendLine()
+            sb.appendLine("=== ${context.getString(R.string.diag_quic_title)} ===")
+            val quicIp = systemResolve("www.google.com").firstOrNull()
+            val quicResult = if (quicIp == null) {
+                null
+            } else {
+                runBlocking {
+                    QuicProbe.probeDirect(
+                        context.applicationContext,
+                        "www.google.com",
+                        quicIp,
+                        2500,
+                    )
+                }
+            }
+            sb.appendLine(
+                quicLine(
+                    context,
+                    context.getString(R.string.quic_diag_path_direct),
+                    quicResult,
+                ),
+            )
+        }.onFailure { error ->
+            sb.appendLine("QUIC: FAIL (${error.javaClass.simpleName})")
         }
         return sb.toString().trim()
     }

@@ -13,11 +13,23 @@ data class TestHistoryEntry(
     val command: String,
     val success: Int,
     val total: Int,
+    /** Место в рейтинге последнего запуска «Подбора» (1 — лучшая). 0 — старый формат. */
+    val rank: Int = 0,
+    /** Сводная оценка стратегии для истории/диагностики. */
+    val score: Int = 0,
+    val videoOk: Boolean? = null,
+    val videoKbps: Long = 0L,
+    val speedKbps: Long = 0L,
+    val quicOk: Boolean? = null,
+    val quicVersionNegotiation: Boolean = false,
+    val youtubeSuccess: Int = 0,
 )
 
 object TestHistoryStore {
     private const val FILE_NAME = "proxy_test_history.json"
-    private const val MAX_ENTRIES = 30
+    // Храним не только победителя, но и запасные стратегии нескольких запусков:
+    // автопилоту нужны альтернативы при отказе текущей.
+    private const val MAX_ENTRIES = 240
     private val lock = Any()
     private val gson = Gson()
 
@@ -32,11 +44,27 @@ object TestHistoryStore {
         }
     }
 
-    fun add(context: Context, entry: TestHistoryEntry) = synchronized(lock) {
+    fun add(context: Context, entry: TestHistoryEntry) = addAll(context, listOf(entry))
+
+    /**
+     * Добавляет записи одного запуска «Подбора» в порядке лучший → худший.
+     * Старые записи остаются следом, поэтому после неудачной стратегии
+     * автопилот может взять следующую из того же или прошлого запуска.
+     */
+    fun addAll(context: Context, entries: List<TestHistoryEntry>) = synchronized(lock) {
+        if (entries.isEmpty()) return
         try {
-            val current = load(context).toMutableList()
-            current.add(0, entry)
-            val trimmed = current.take(MAX_ENTRIES)
+            val current = load(context)
+            val merged = ArrayList<TestHistoryEntry>(entries.size + current.size)
+            entries.forEach { entry ->
+                if (entry.command.isBlank()) return@forEach
+                if (merged.none { it.timeMs == entry.timeMs && it.command == entry.command }) {
+                    merged.add(entry)
+                }
+            }
+            if (merged.isEmpty()) return
+            merged.addAll(current)
+            val trimmed = merged.take(MAX_ENTRIES)
             val file = AtomicFile(File(context.filesDir, FILE_NAME))
             val out = file.startWrite()
             try {

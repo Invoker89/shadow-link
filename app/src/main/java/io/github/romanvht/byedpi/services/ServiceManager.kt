@@ -302,6 +302,9 @@ object ServiceManager {
             it.sendBroadcast(intent)
             // Карточка в шторке должна менять кнопки сразу, а не ждать следующего тика
             RuntimeNotification.sync(it)
+            runCatching {
+                StrategyAutopilot.onDpiStateChanged(it, status == AppStatus.Running)
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) QuickTileService.updateTile()
     }

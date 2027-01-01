@@ -135,6 +135,27 @@
             android:title="@string/autoconnect_settings"
             android:defaultValue="false" />
 
+        <SwitchPreference
+            android:key="autopilot_enabled"
+            android:icon="@drawable/ic_speed"
+            android:title="@string/autopilot_settings"
+            android:summary="@string/autopilot_settings_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreference
+            android:key="autopilot_auto_podbor"
+            android:icon="@drawable/ic_autorenew"
+            android:title="@string/autopilot_auto_podbor_settings"
+            android:summary="@string/autopilot_auto_podbor_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreference
+            android:key="auto_podbor_on_network_change"
+            android:icon="@drawable/ic_autorenew"
+            android:title="@string/auto_podbor_network_settings"
+            android:summary="@string/auto_podbor_network_summary"
+            android:defaultValue="false" />
+
     </androidx.preference.PreferenceCategory>
 
     <androidx.preference.PreferenceCategory

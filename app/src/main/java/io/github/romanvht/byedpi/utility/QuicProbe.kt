@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.utility
 
 import android.content.Context
+import android.net.Network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -126,11 +127,36 @@ object QuicProbe {
         targetIp: String,
         timeoutMs: Int = 2000,
     ): Result = withContext(Dispatchers.IO) {
+        probeDatagram(context, targetIp, timeoutMs, network = null)
+    }
+
+    /**
+     * QUIC-проба, привязанная к конкретной сети Android (например, к VPN-сети
+     * Link NET). Нужна диагностике, чтобы не гадать, куда ушёл UDP-датаграм:
+     * в туннель или в обход него.
+     */
+    suspend fun probeViaNetwork(
+        context: Context,
+        network: Network,
+        targetHost: String,
+        targetIp: String,
+        timeoutMs: Int = 2500,
+    ): Result = withContext(Dispatchers.IO) {
+        probeDatagram(context, targetIp, timeoutMs, network)
+    }
+
+    private fun probeDatagram(
+        context: Context,
+        targetIp: String,
+        timeoutMs: Int,
+        network: Network?,
+    ): Result {
         val blob = loadDefaultBlob(context)
-            ?: return@withContext Result(false, false, 0L, "blob_missing")
+            ?: return Result(false, false, 0L, "blob_missing")
         val startedAt = System.nanoTime()
-        try {
+        return try {
             DatagramSocket().use { udp ->
+                if (network != null) network.bindSocket(udp)
                 udp.soTimeout = timeoutMs
                 udp.connect(InetSocketAddress(targetIp, DEFAULT_TARGET_PORT))
                 udp.send(DatagramPacket(blob, blob.size))

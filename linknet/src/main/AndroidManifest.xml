@@ -244,6 +244,9 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.shadow.linknet.notification.DISCONNECT" />
+                <action android:name="com.shadow.linknet.notification.CONNECT" />
+                <action android:name="com.shadow.linknet.notification.RECONNECT" />
+                <action android:name="com.shadow.linknet.notification.NEXT_NODE" />
             </intent-filter>
         </receiver>
 

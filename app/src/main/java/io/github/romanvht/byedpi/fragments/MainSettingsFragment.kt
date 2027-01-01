@@ -20,6 +20,7 @@ import io.github.romanvht.byedpi.activities.TestActivity
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.PrivateDnsState
 import io.github.romanvht.byedpi.ewenloy.tgws.EwenloyTgWsServiceExtension
+import io.github.romanvht.byedpi.services.StrategyAutopilot
 import io.github.romanvht.byedpi.utility.*
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
@@ -142,6 +143,16 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
+        findPreferenceNotNull<SwitchPreference>("autopilot_enabled")
+            .setOnPreferenceChangeListener { _, _ ->
+                val ctx = requireContext().applicationContext
+                uiHandler.postDelayed({
+                    StrategyAutopilot.onSettingsChanged(ctx)
+                    updatePreferences()
+                }, 120)
+                true
+            }
+
         findPreferenceNotNull<Preference>("version").summary =
             "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
         findPreferenceNotNull<Preference>("byedpi_version").summary = "ciadpi 17.3-max (ByeDPI 0.17.3, ba53229)"
@@ -190,6 +201,12 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         findPreferenceNotNull<Preference>("host_profiles").summary = HostProfiles.summary(requireContext())
         findPreferenceNotNull<Preference>("app_check_updates").summary =
             AppUpdateManager.statusSummary(requireContext())
+        val autopilot = findPreferenceNotNull<SwitchPreference>("autopilot_enabled")
+        val autopilotAutoPodbor = findPreferenceNotNull<SwitchPreference>("autopilot_auto_podbor")
+        val autoPodborNetwork = findPreferenceNotNull<SwitchPreference>("auto_podbor_on_network_change")
+        autopilot.summary = "${getString(R.string.autopilot_settings_summary)} · ${StrategyAutopilot.summary(requireContext())}"
+        autopilotAutoPodbor.isEnabled = autopilot.isChecked
+        autoPodborNetwork.isEnabled = autopilot.isChecked
 
         if (cmdEnable) {
             val (cmdIp, cmdPort) = sharedPreferences?.checkIpAndPortInCmd() ?: Pair(null, null)

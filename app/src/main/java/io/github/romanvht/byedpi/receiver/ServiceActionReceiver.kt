@@ -15,6 +15,7 @@ import io.github.romanvht.byedpi.data.TG_WS_STOP_ACTION
 import io.github.romanvht.byedpi.ewenloy.tgws.EwenloyTgWsServiceExtension
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.services.ServiceManager
+import io.github.romanvht.byedpi.services.StrategyAutopilot
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.utility.NetworkProfileUtils
 import io.github.romanvht.byedpi.utility.ShadowLinkMode
@@ -61,6 +62,10 @@ class ServiceActionReceiver : BroadcastReceiver() {
                             }
                         }
                     }
+                    // Сбрасываем счётчик отказов автопилота и, если включено,
+                    // планируем автоматический «Подбор» только при смене типа
+                    // сети (Wi-Fi ↔ мобильная), а не на каждый onAvailable.
+                    StrategyAutopilot.onNetworkChanged(appCtx)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to apply network profile", e)
                 } finally {

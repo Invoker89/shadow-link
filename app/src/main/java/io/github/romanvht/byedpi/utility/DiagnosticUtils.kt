@@ -107,6 +107,11 @@ object DiagnosticUtils {
             appendLine(context.getString(R.string.diagnostic_app_settings))
             appendLine(value(context, R.string.diagnostic_command_line, state(context, cmdEnabled)))
             appendLine(value(context, R.string.diagnostic_strategy, strategy))
+            appendLine(value(
+                context,
+                R.string.diagnostic_autopilot,
+                io.github.romanvht.byedpi.services.StrategyAutopilot.summary(context),
+            ))
             appendLine(value(context, R.string.mode_setting, modeName(context, mode)))
             appendLine(value(context, R.string.private_dns, privateDnsDescription(context, privateDnsState)))
             if (mode == Mode.VPN) {

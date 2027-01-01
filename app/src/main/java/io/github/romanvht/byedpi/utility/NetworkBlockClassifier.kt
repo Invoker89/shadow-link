@@ -25,6 +25,8 @@ object NetworkBlockClassifier {
         val dnsOk: Boolean?,
         val tlsOk: Boolean?,
         val quicOk: Boolean?,
+        val quicVersionNegotiation: Boolean = false,
+        val quicDetail: String? = null,
     )
 
     private const val PROBE_HOST = "www.google.com"
@@ -48,10 +50,18 @@ object NetworkBlockClassifier {
             val tls = async { probeTls(ip, PROBE_HOST, 3000) }
             val quic = async {
                 runCatching {
-                    QuicProbe.probeDirect(context.applicationContext, PROBE_HOST, ip, 1800).ok
-                }.getOrDefault(false)
+                    QuicProbe.probeDirect(context.applicationContext, PROBE_HOST, ip, 1800)
+                }.getOrNull()
             }
-            Report(dnsOk = true, tlsOk = tls.await(), quicOk = quic.await())
+            val tlsOk = tls.await()
+            val quicResult = quic.await()
+            Report(
+                dnsOk = true,
+                tlsOk = tlsOk,
+                quicOk = quicResult?.ok ?: false,
+                quicVersionNegotiation = quicResult?.versionNegotiation == true,
+                quicDetail = quicResult?.detail,
+            )
         }
     }
 
@@ -91,11 +101,17 @@ object NetworkBlockClassifier {
                 null -> R.string.blockcheck_unknown
             }
         )
+        val quicLabel = when {
+            report.quicOk == true -> context.getString(R.string.blockcheck_ok)
+            report.quicVersionNegotiation -> context.getString(R.string.blockcheck_quic_vn)
+            report.quicDetail != null -> context.getString(R.string.blockcheck_blocked)
+            else -> context.getString(R.string.blockcheck_unknown)
+        }
         return context.getString(
             R.string.blockcheck_notice,
             label(report.dnsOk),
             label(report.tlsOk),
-            label(report.quicOk),
+            quicLabel,
         )
     }
 }

@@ -1321,9 +1321,33 @@ object AppUpdateManager {
         subtitle: String = "",
         button: VpnNotificationButton = VpnNotificationButton.DISCONNECT,
         collapsed: Boolean = false,
+        canRotateNode: Boolean = false,
     ): Notification {
         val readyVersion = getReadyDownloadedVersion(context)
         val openAppIntent = buildOpenAppPendingIntent(context, 5005)
+        val showReconnect = button == VpnNotificationButton.DISCONNECT
+        val reconnectPendingIntent = if (showReconnect) {
+            buildNotificationActionPendingIntent(
+                context,
+                LinkNetNotificationActionReceiver.ACTION_RECONNECT,
+                LinkNetNotificationActionReceiver.REQUEST_RECONNECT,
+            )
+        } else {
+            null
+        }
+        val nextNodeAction = if (canRotateNode) {
+            NotificationCompat.Action.Builder(
+                R.drawable.ic_widget_next,
+                LinkNetLanguage.tr(context, "Сменить узел"),
+                buildNotificationActionPendingIntent(
+                    context,
+                    LinkNetNotificationActionReceiver.ACTION_NEXT_NODE,
+                    LinkNetNotificationActionReceiver.REQUEST_NEXT_NODE,
+                ),
+            ).build()
+        } else {
+            null
+        }
         // Своя строка — единственный способ показать кнопку, не заставляя
         // разворачивать карточку: Android не даёт попросить систему открыть её.
         // Только когда сверху не висит «обновление готово»: у той ветки свой
@@ -1357,6 +1381,18 @@ object AppUpdateManager {
                 ).build()
             )
         }
+        if (!ownRow && showReconnect && reconnectPendingIntent != null) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_nova_reconnect,
+                    LinkNetLanguage.tr(context, "Переподключить"),
+                    reconnectPendingIntent,
+                ).build()
+            )
+        }
+        if (nextNodeAction != null) {
+            builder.addAction(nextNodeAction)
+        }
 
         if (readyVersion.isNotBlank()) {
             val installIntent = buildInstallPendingIntent(context, 5004)
@@ -1376,6 +1412,8 @@ object AppUpdateManager {
                 subtitle = subtitle,
                 button = button,
                 actionPendingIntent = buildTunnelActionPendingIntent(context, button),
+                showReconnect = showReconnect,
+                reconnectPendingIntent = reconnectPendingIntent,
             )
             return builder
                 .setContentTitle("Link NET VPN")
@@ -2088,6 +2126,23 @@ object AppUpdateManager {
         )
     }
 
+    private fun buildNotificationActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+    ): PendingIntent {
+        val intent = Intent(action).apply {
+            setPackage(context.packageName)
+            setClass(context, LinkNetNotificationActionReceiver::class.java)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun buildOpenAppPendingIntent(context: Context, requestCode: Int): PendingIntent {
         val appIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -2152,6 +2207,8 @@ object AppUpdateManager {
         subtitle: String,
         button: VpnNotificationButton,
         actionPendingIntent: PendingIntent,
+        showReconnect: Boolean,
+        reconnectPendingIntent: PendingIntent?,
     ): RemoteViews {
         val palette = LinkNetNotificationPalette.current(context)
         return RemoteViews(context.packageName, R.layout.notification_vpn_status).apply {
@@ -2170,6 +2227,23 @@ object AppUpdateManager {
                 if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE,
             )
             setOnClickPendingIntent(R.id.btn_vpn_notification_action, actionPendingIntent)
+
+            // Вторая кнопка — «Переподключить» — только у живого туннеля.
+            val reconnectVisible = showReconnect && reconnectPendingIntent != null
+            setViewVisibility(
+                R.id.btn_vpn_notification_reconnect_container,
+                if (reconnectVisible) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            if (reconnectPendingIntent != null) {
+                setTextViewText(
+                    R.id.btn_vpn_notification_reconnect,
+                    LinkNetLanguage.tr(context, "Переподключить"),
+                )
+                setInt(R.id.iv_vpn_notification_reconnect_fill, "setColorFilter", palette.buttonFill)
+                setInt(R.id.iv_vpn_notification_reconnect_stroke, "setColorFilter", palette.buttonStroke)
+                setTextColor(R.id.btn_vpn_notification_reconnect, palette.buttonText)
+                setOnClickPendingIntent(R.id.btn_vpn_notification_reconnect, reconnectPendingIntent)
+            }
         }
     }
 

@@ -183,6 +183,56 @@ object LinkNetTunnelControl {
         }
     }
 
+    /**
+     * Переподключение из уведомления: живой туннель пересобирается с текущими
+     * настройками через [SessionReapply], а остановленный — поднимается заново.
+     * Для tun2proxy-транспортов SessionReapply сам выбирает безопасный
+     * stop-then-start, поэтому здесь не дублируем эту логику.
+     */
+    fun reconnect(context: Context, reason: String) {
+        val appContext = context.applicationContext
+        val clientData = ClientData(appContext)
+        if (clientData.getServiceState() == LinkNetVpnService.STATE_STOPPED) {
+            start(context, reason)
+            return
+        }
+        runCatching {
+            if (SessionReapply.applyToLiveSession(appContext, clientData)) {
+                LogManager.log("$reason: переподключение туннеля.")
+            } else {
+                LogManager.log("$reason: не удалось переподключить туннель.")
+            }
+        }.onFailure { error ->
+            LogManager.log("$reason: ошибка переподключения туннеля — ${error.message}")
+        }
+    }
+
+    /**
+     * Ручное переключение на следующий профиль VLESS (кнопка «Сменить узел»
+     * в уведомлении). Показывается только когда профилей больше одного.
+     */
+    fun nextVlessNode(context: Context, reason: String): Boolean {
+        val appContext = context.applicationContext
+        val clientData = ClientData(appContext)
+        val next = clientData.nextVlessProfileLink()
+        if (next.isNullOrBlank()) {
+            LogManager.log("$reason: нет следующего узла VLESS.")
+            return false
+        }
+        return runCatching {
+            val intent = SessionReapply.buildIntent(appContext, clientData).apply {
+                action = LinkNetVpnService.ACTION_SWITCH_VLESS_PROFILE
+                putExtra(LinkNetVpnService.EXTRA_VLESS_TARGET_LINK, next)
+            }
+            ContextCompat.startForegroundService(appContext, intent)
+            LogManager.log("$reason: переключение на следующий узел VLESS.")
+            true
+        }.getOrElse { error ->
+            LogManager.log("$reason: не удалось переключить узел VLESS — ${error.message}")
+            false
+        }
+    }
+
     /** Действие службы. Строка историческая, менять её нельзя. */
     const val ACTION_STOP_VPN = "STOP_VPN"
 }

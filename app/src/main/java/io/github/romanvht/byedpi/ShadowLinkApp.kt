@@ -59,6 +59,11 @@ class ShadowLinkApp : Application() {
                 ?.registerDefaultNetworkCallback(networkCallback)
         }
         runCatching { AppUpdateManager.schedulePeriodic(this) }
+        // Автопилот стратегий и авто-«Подбор» на смену сети. Объект лёгкий:
+        // реальные проверки начинаются только когда DPI запущен.
+        runCatching {
+            io.github.romanvht.byedpi.services.StrategyAutopilot.attach(this)
+        }
     }
 
     companion object {

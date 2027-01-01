@@ -33,6 +33,8 @@ class LinkNetNotificationActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_DISCONNECT -> LinkNetTunnelControl.stop(context, "Уведомление")
             ACTION_CONNECT -> LinkNetTunnelControl.start(context, "Уведомление")
+            ACTION_RECONNECT -> LinkNetTunnelControl.reconnect(context, "Уведомление")
+            ACTION_NEXT_NODE -> LinkNetTunnelControl.nextVlessNode(context, "Уведомление")
             // Молчать нельзя даже здесь (I4): нераспознанное действие означает, что
             // кнопку добавили, а обработку — нет, и без строки в журнале это
             // выглядит как «кнопка не нажимается».
@@ -45,9 +47,13 @@ class LinkNetNotificationActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_DISCONNECT = "com.shadow.linknet.notification.DISCONNECT"
         const val ACTION_CONNECT = "com.shadow.linknet.notification.CONNECT"
+        const val ACTION_RECONNECT = "com.shadow.linknet.notification.RECONNECT"
+        const val ACTION_NEXT_NODE = "com.shadow.linknet.notification.NEXT_NODE"
 
         /** Свои коды запроса, чтобы намерения не сталкивались с чужими (5004, 5005, 5008, 7101, 7102). */
         const val REQUEST_DISCONNECT = 5006
         const val REQUEST_CONNECT = 5007
+        const val REQUEST_RECONNECT = 5009
+        const val REQUEST_NEXT_NODE = 5010
     }
 }

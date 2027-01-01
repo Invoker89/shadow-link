@@ -172,6 +172,8 @@
  "Изменить": "Edit",
  "Отключить": "Disconnect",
  "Подключить или отключить Link NET": "Connect or disconnect Link NET",
+ "Переподключить": "Reconnect",
+ "Сменить узел": "Change node",
  "Следующий профиль": "Next profile",
  "Диагностика Link NET": "Link NET diagnostics",
  "WARP конфигурации": "WARP configs",

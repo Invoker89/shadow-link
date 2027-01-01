@@ -50,6 +50,7 @@ class TestService : Service() {
         private const val ZAPRET2_STRATEGIES_ASSET = "zapret2_strategies.list"
         private const val LARGE_STREAM_URL =
             "https://mirror.yandex.ru/debian/ls-lR.gz"
+        private const val HISTORY_CANDIDATES = 8
         private val mutableState = MutableStateFlow(TestState())
         private val resultsLock = Any()
         val state: StateFlow<TestState> = mutableState.asStateFlow()
@@ -597,26 +598,84 @@ class TestService : Service() {
                             Toast.makeText(applicationContext, getString(R.string.test_auto_applied, command), Toast.LENGTH_LONG).show()
                         }
                     }
+                    // Автоматическому «Подбору» не о чем молчать: если ни одна
+                    // стратегия не прошла, возвращаем ранее рабочую, чтобы DPI
+                    // не остался выключенным после неудачного сканирования.
+                    if (autoApplied == null && wasRunning && previous.autoApply) {
+                        runCatching {
+                            val mode = getPreferences().mode()
+                            if (mode != Mode.VPN || VpnService.prepare(this@TestService) == null) {
+                                ServiceManager.restart(this@TestService, mode)
+                            }
+                        }.onFailure { Log.e(TAG, "Failed to restore DPI after auto test", it) }
+                    }
                 }
             }
         }
         testJob?.start()
     }
 
+    private val historyRankingComparator = Comparator<StrategyResult> { a, b ->
+        fun rankBool(x: Boolean, y: Boolean): Int = when {
+            x == y -> 0
+            x -> -1
+            else -> 1
+        }
+        rankBool(
+            a.videoOk == true && !a.youTubeApiFailed(),
+            b.videoOk == true && !b.youTubeApiFailed(),
+        ).let { if (it != 0) return@Comparator it }
+        rankBool(a.youTubeApiOk(), b.youTubeApiOk()).let { if (it != 0) return@Comparator it }
+        b.videoKbps.compareTo(a.videoKbps).let { if (it != 0) return@Comparator it }
+        b.streamKbps.compareTo(a.streamKbps).let { if (it != 0) return@Comparator it }
+        b.youtubeSuccessCount().compareTo(a.youtubeSuccessCount()).let { if (it != 0) return@Comparator it }
+        bestStrategyComparator.compare(a, b)
+    }
+
+    private fun historyScore(strategy: StrategyResult): Int {
+        var score = strategy.successPercentage
+        if (strategy.videoOk == true) score += 50
+        if (strategy.streamOk == true) score += 20
+        if (strategy.speedKbps > 0) score += minOf(15L, strategy.speedKbps / 100L).toInt()
+        if (strategy.videoKbps > 0) score += minOf(15L, strategy.videoKbps / 50L).toInt()
+        if (strategy.youTubeApiOk()) score += 10
+        return score
+    }
+
     private fun recordHistory(strategies: List<StrategyResult>, settings: TestSettings?) {
         runCatching {
-            val best = pickBest(strategies) ?: return
-            TestHistoryStore.add(
-                applicationContext,
+            val completed = strategies.filter {
+                it.isCompleted && it.totalRequests > 0 && it.successCount > 0 && it.command.isNotBlank()
+            }
+            if (completed.isEmpty()) return
+            val best = pickBest(strategies)
+            val ranked = buildList {
+                if (best != null) add(best)
+                addAll(completed.filter { it !== best }.sortedWith(historyRankingComparator))
+            }.distinctBy { it.command.trim() }.take(HISTORY_CANDIDATES)
+            if (ranked.isEmpty()) return
+            val now = System.currentTimeMillis()
+            val network = NetworkProfileUtils.activeType(applicationContext)
+            val sites = settings?.sites?.size ?: 0
+            val entries = ranked.mapIndexed { index, strategy ->
                 TestHistoryEntry(
-                    timeMs = System.currentTimeMillis(),
-                    network = NetworkProfileUtils.currentType(applicationContext),
-                    sites = settings?.sites?.size ?: 0,
-                    command = best.command,
-                    success = best.successCount,
-                    total = best.totalRequests,
-                ),
-            )
+                    timeMs = now,
+                    network = network,
+                    sites = sites,
+                    command = strategy.command,
+                    success = strategy.successCount,
+                    total = strategy.totalRequests,
+                    rank = index + 1,
+                    score = historyScore(strategy),
+                    videoOk = strategy.videoOk,
+                    videoKbps = strategy.videoKbps,
+                    speedKbps = strategy.speedKbps,
+                    quicOk = strategy.quicOk,
+                    quicVersionNegotiation = strategy.quicVersionNegotiation,
+                    youtubeSuccess = strategy.youtubeSuccessCount(),
+                )
+            }
+            TestHistoryStore.addAll(applicationContext, entries)
         }
     }
 

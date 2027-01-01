@@ -607,7 +607,7 @@ class MainActivity : BaseActivity() {
 
         lifecycleScope.launch {
             val blockReport = withContext(Dispatchers.IO) {
-                val baseline = io.github.romanvht.byedpi.utility.BlockDiagnostics.report()
+                val baseline = io.github.romanvht.byedpi.utility.BlockDiagnostics.report(applicationContext)
                 val through = io.github.romanvht.byedpi.utility.BlockDiagnostics.reportThroughVpn(applicationContext)
                 baseline + "\n\n" + through
             }
