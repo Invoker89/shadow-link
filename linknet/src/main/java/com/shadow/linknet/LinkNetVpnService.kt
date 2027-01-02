@@ -17622,11 +17622,15 @@ class LinkNetVpnService : OperaNativeVpnService() {
     }
 
     private fun formatSpeed(bytesPerSecond: Long): String {
+        // Всегда КБ/с или МБ/с — «Б/с» в шторке не показываем: на малых скоростях
+        // это выглядит как хвост из нулей и занимает лишнее место.
         return when {
             bytesPerSecond >= 1024L * 1024L ->
                 String.format(Locale.ROOT, "%.1f МБ/с", bytesPerSecond / (1024.0 * 1024.0))
-            bytesPerSecond >= 1024L -> "${bytesPerSecond / 1024L} КБ/с"
-            else -> "$bytesPerSecond Б/с"
+            bytesPerSecond >= 10L * 1024L -> "${bytesPerSecond / 1024L} КБ/с"
+            bytesPerSecond > 0L ->
+                String.format(Locale.ROOT, "%.1f КБ/с", bytesPerSecond / 1024.0)
+            else -> "0 КБ/с"
         }
     }
 
