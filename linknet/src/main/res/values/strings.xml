@@ -7,6 +7,6 @@
     <string name="start_vpn">Start Link NET VPN</string>
     <string name="stop_vpn">Stop Link NET VPN</string>
     <string name="vpn_channel_name">VPN Connection Status</string>
-    <string name="linknet_mode_dpi">DPI · Shadow</string>
-    <string name="linknet_mode_tunnel">Туннель · Link</string>
+    <string name="linknet_mode_dpi">Обход DPI</string>
+    <string name="linknet_mode_tunnel">Tunnel</string>
 </resources>

@@ -1,6 +1,8 @@
 <resources>
     <string name="mode_dpi">DPI · Shadow</string>
     <string name="mode_tunnel">Tunnel · Link</string>
+    <string name="mode_dpi_tile">Bypass DPI</string>
+    <string name="mode_tunnel_tile">Tunnel</string>
     <string name="mode_tunnel_status">Link NET tunnel</string>
     <string name="mode_tunnel_hint">Tap to open Link NET</string>
     <string name="mode_tunnel_open">Open Link NET</string>

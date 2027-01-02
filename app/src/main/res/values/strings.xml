@@ -5,6 +5,8 @@
     <string name="crash_dialog_close">Закрыть</string>
     <string name="mode_dpi">DPI · Shadow</string>
     <string name="mode_tunnel">Туннель · Link</string>
+    <string name="mode_dpi_tile">Обход DPI</string>
+    <string name="mode_tunnel_tile">Tunnel</string>
     <string name="mode_tunnel_status">Туннель Link NET</string>
     <string name="mode_tunnel_hint">Нажмите, чтобы открыть Link NET</string>
     <string name="mode_tunnel_open">Открыть Link NET</string>

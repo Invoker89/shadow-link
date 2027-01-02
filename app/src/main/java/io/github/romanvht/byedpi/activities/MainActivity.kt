@@ -844,7 +844,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun updateStatus() {
-        val hudMoonGlass = android.graphics.Color.argb(31, 7, 13, 26)
+        val hudMoonGlass = android.graphics.Color.TRANSPARENT
         val hudMint = android.graphics.Color.parseColor("#4AE3A0")
         val hudCyan = android.graphics.Color.parseColor("#5CE0FF")
         val hudDanger = android.graphics.Color.parseColor("#FF6B7A")

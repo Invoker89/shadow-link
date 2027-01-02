@@ -99,7 +99,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
-                app:cardBackgroundColor="#1F070D1A"
+                app:cardBackgroundColor="@android:color/transparent"
                 app:cardCornerRadius="76dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@android:color/transparent"
@@ -232,7 +232,7 @@
                     android:layout_width="0dp"
                     android:layout_height="44dp"
                     android:layout_weight="1"
-                    android:text="@string/mode_dpi" />
+                    android:text="@string/mode_dpi_tile" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/mode_tunnel_button"
@@ -240,7 +240,7 @@
                     android:layout_width="0dp"
                     android:layout_height="44dp"
                     android:layout_weight="1"
-                    android:text="@string/mode_tunnel" />
+                    android:text="@string/mode_tunnel_tile" />
 
             </com.google.android.material.button.MaterialButtonToggleGroup>
 
