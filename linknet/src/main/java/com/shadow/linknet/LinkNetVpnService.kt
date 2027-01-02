@@ -446,7 +446,8 @@ class LinkNetVpnService : OperaNativeVpnService() {
         }
     }
     private val notificationDetailsHandler = Handler(Looper.getMainLooper())
-    private var notificationSpeedLabel = ""
+    private var notificationSpeedDownLabel = ""
+    private var notificationSpeedUpLabel = ""
     private var lastNotificationRxBytes = -1L
     private var lastNotificationTxBytes = -1L
     private var lastNotificationSampleAtMs = 0L
@@ -2548,12 +2549,12 @@ class LinkNetVpnService : OperaNativeVpnService() {
             }
         }
         currentState = state
+        syncNotificationDetailsTicker()
         if (previousState != state) {
             logSessionStateChange(previousState, state, transportBeforeChange, noticeBeforeChange)
             // Кнопка в шторке следует состоянию, а не факту существования службы.
             refreshTunnelNotification()
         }
-        syncNotificationDetailsTicker()
         clientData.saveServiceState(
             state,
             currentBackendLabel,
@@ -17438,14 +17439,38 @@ class LinkNetVpnService : OperaNativeVpnService() {
         subtitle: String = "",
         button: AppUpdateManager.VpnNotificationButton = tunnelNotificationButton(),
     ): Notification {
-        val text = subtitle.ifBlank { buildNotificationDetails() }
+        val clientData = ClientData(this)
+        val collapsed = clientData.isNotificationCollapsed()
+        val detailsEnabled = clientData.isNotificationDetailsEnabled()
+        val connected = currentState == STATE_CONNECTED
+        val text: String
+        var speedDown = ""
+        var speedUp = ""
+        var transport = ""
+        if (subtitle.isNotBlank()) {
+            text = subtitle
+        } else if (collapsed) {
+            // Узкая системная строка: скорость остаётся во второй строке текста.
+            text = buildNotificationDetails(includeSpeed = true)
+        } else {
+            // Своя строка: страна/адрес слева, скорость справа, кнопки ниже.
+            text = buildNotificationDetails(includeSpeed = false)
+            if (connected) {
+                speedDown = notificationSpeedDownLabel.ifBlank { "↓ —" }
+                speedUp = notificationSpeedUpLabel.ifBlank { "↑ —" }
+                if (detailsEnabled) transport = notificationTransportLabel()
+            }
+        }
         return AppUpdateManager.buildForegroundVpnNotification(
             this,
             CHANNEL_ID,
             text,
             button,
-            collapsed = ClientData(this).isNotificationCollapsed(),
+            collapsed = collapsed,
             canRotateNode = canRotateNotificationNode(),
+            speedDown = speedDown,
+            speedUp = speedUp,
+            transport = transport,
         )
     }
 
@@ -17523,7 +17548,15 @@ class LinkNetVpnService : OperaNativeVpnService() {
      * помещается. Порядок — от неизменного к изменчивому, чтобы прыгающие цифры
      * стояли справа и не двигали остальное.
      */
-    private fun buildNotificationDetails(): String {
+    private fun notificationTransportLabel(): String {
+        val clientData = ClientData(this)
+        return currentTransportLabel.trim()
+            .ifBlank { clientData.getServiceTransport().trim() }
+            .ifBlank { currentBackendLabel.trim() }
+            .uppercase(Locale.ROOT)
+    }
+
+    private fun buildNotificationDetails(includeSpeed: Boolean): String {
         val clientData = ClientData(this)
         if (currentState != STATE_CONNECTED) return ""
         val snapshot = clientData.getTunnelUiSnapshot()
@@ -17533,16 +17566,21 @@ class LinkNetVpnService : OperaNativeVpnService() {
             .ifBlank { activeEndpointHost.trim().trim('[', ']') }
         val headline = CountryPresentation.connectedHeadline(this, country, address)
 
-        // Верхняя строка (флаг/страна + адрес) видна всегда при подключении;
-        // переключатель «Подробности в шторке» управляет только второй строкой
-        // с транспортом и скоростью.
-        if (!clientData.isNotificationDetailsEnabled()) return headline
+        // Страна и адрес видны всегда при подключении. В своей строке уведомления
+        // скорость вынесена отдельным блоком справа (на месте прежних кнопок), а
+        // транспорт идёт отдельной подписью в ряду кнопок; сюда он попадает только
+        // для системной/свёрнутой строки, где скорость и транспорт, как и раньше,
+        // идут второй строкой текста.
+        if (!includeSpeed || !clientData.isNotificationDetailsEnabled()) return headline
         val parts = mutableListOf<String>()
-        val transport = currentTransportLabel.trim()
-            .ifBlank { clientData.getServiceTransport().trim() }
-            .ifBlank { currentBackendLabel.trim() }
-        if (transport.isNotBlank()) parts.add(transport.uppercase(Locale.ROOT))
-        if (notificationSpeedLabel.isNotBlank()) parts.add(notificationSpeedLabel)
+        val transport = notificationTransportLabel()
+        if (transport.isNotBlank()) parts.add(transport)
+        if (includeSpeed) {
+            val speed = listOf(notificationSpeedDownLabel, notificationSpeedUpLabel)
+                .filter { it.isNotBlank() }
+                .joinToString("  ")
+            if (speed.isNotBlank()) parts.add(speed)
+        }
         val second = parts.joinToString("  ·  ")
         return listOf(headline, second).filter { it.isNotBlank() }.joinToString("\n")
     }
@@ -17553,15 +17591,16 @@ class LinkNetVpnService : OperaNativeVpnService() {
      * Именно своего, а не всей системы: весь туннельный трафик уходит наружу
      * сокетами этого процесса, а чтения и записи в `tun` в счётчики
      * [TrafficStats] не попадают вовсе — двойного счёта поэтому нет. На части
-     * устройств счётчики отдают `UNSUPPORTED` (-1); тогда строка скорости просто
-     * не появляется, а остальная часть уведомления работает.
+     * устройств счётчики отдают `UNSUPPORTED` (-1); тогда вместо скорости
+     * остаются прочерки «↓ —» / «↑ —», а остальное уведомление работает.
      */
     private fun sampleNotificationSpeed() {
         val rx = TrafficStats.getUidRxBytes(applicationInfo.uid)
         val tx = TrafficStats.getUidTxBytes(applicationInfo.uid)
         val now = SystemClock.elapsedRealtime()
         if (rx < 0L || tx < 0L) {
-            notificationSpeedLabel = ""
+            notificationSpeedDownLabel = ""
+            notificationSpeedUpLabel = ""
             return
         }
         val previousRx = lastNotificationRxBytes
@@ -17578,7 +17617,8 @@ class LinkNetVpnService : OperaNativeVpnService() {
         val deltaTx = (tx - previousTx).coerceAtLeast(0L)
         val rxPerSec = deltaRx * 1000L / elapsedMs
         val txPerSec = deltaTx * 1000L / elapsedMs
-        notificationSpeedLabel = "↓ ${formatSpeed(rxPerSec)}  ↑ ${formatSpeed(txPerSec)}"
+        notificationSpeedDownLabel = "↓ ${formatSpeed(rxPerSec)}"
+        notificationSpeedUpLabel = "↑ ${formatSpeed(txPerSec)}"
     }
 
     private fun formatSpeed(bytesPerSecond: Long): String {
@@ -17593,18 +17633,20 @@ class LinkNetVpnService : OperaNativeVpnService() {
     /**
      * Заводит и останавливает обновление уведомления.
      *
-     * Тик живёт только пока туннель поднят и подробности вообще включены: он
-     * будит процесс раз в две секунды, и держать его при остановленном туннеле
-     * значило бы платить за строку, которой нет.
+     * Тик живёт, пока туннель подключён: скорость передачи показывается в строке
+     * уведомления всегда (не только при включённых подробностях). При
+     * остановленном туннеле тик не нужен — блочная скорость скрыта.
      */
     private fun syncNotificationDetailsTicker() {
         notificationDetailsHandler.removeCallbacks(notificationDetailsRunnable)
-        notificationSpeedLabel = ""
+        notificationSpeedDownLabel = ""
+        notificationSpeedUpLabel = ""
         lastNotificationRxBytes = -1L
         lastNotificationTxBytes = -1L
         lastNotificationSampleAtMs = 0L
         if (currentState != STATE_CONNECTED) return
-        if (!ClientData(this).isNotificationDetailsEnabled()) return
+        // Скорость передачи теперь показывается в строке уведомления всегда,
+        // поэтому тик работает всё время, пока туннель подключён.
         notificationDetailsHandler.postDelayed(notificationDetailsRunnable, NOTIFICATION_DETAILS_INTERVAL_MS)
     }
 

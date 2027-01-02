@@ -1322,6 +1322,9 @@ object AppUpdateManager {
         button: VpnNotificationButton = VpnNotificationButton.DISCONNECT,
         collapsed: Boolean = false,
         canRotateNode: Boolean = false,
+        speedDown: String = "",
+        speedUp: String = "",
+        transport: String = "",
     ): Notification {
         val readyVersion = getReadyDownloadedVersion(context)
         val openAppIntent = buildOpenAppPendingIntent(context, 5005)
@@ -1414,6 +1417,9 @@ object AppUpdateManager {
                 actionPendingIntent = buildTunnelActionPendingIntent(context, button),
                 showReconnect = showReconnect,
                 reconnectPendingIntent = reconnectPendingIntent,
+                speedDown = speedDown,
+                speedUp = speedUp,
+                transport = transport,
             )
             return builder
                 .setContentTitle("Link NET VPN")
@@ -2209,6 +2215,9 @@ object AppUpdateManager {
         actionPendingIntent: PendingIntent,
         showReconnect: Boolean,
         reconnectPendingIntent: PendingIntent?,
+        speedDown: String = "",
+        speedUp: String = "",
+        transport: String = "",
     ): RemoteViews {
         val palette = LinkNetNotificationPalette.current(context)
         return RemoteViews(context.packageName, R.layout.notification_vpn_status).apply {
@@ -2226,6 +2235,29 @@ object AppUpdateManager {
                 R.id.tv_vpn_notification_subtitle,
                 if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE,
             )
+            // Скорость передачи — справа от страны и адреса, на месте прежних кнопок.
+            val hasSpeed = speedDown.isNotBlank() || speedUp.isNotBlank()
+            setViewVisibility(
+                R.id.vpn_notification_speeds,
+                if (hasSpeed) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            if (hasSpeed) {
+                setTextViewText(R.id.tv_vpn_notification_speed_down, speedDown)
+                setTextViewText(R.id.tv_vpn_notification_speed_up, speedUp)
+            }
+            setViewVisibility(
+                R.id.vpn_notification_header_row,
+                if (subtitle.isNotBlank() || hasSpeed) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            // Транспорт (если включены подробности) — компактной подписью слева от кнопок.
+            val transportVisible = transport.isNotBlank()
+            setViewVisibility(
+                R.id.tv_vpn_notification_transport,
+                if (transportVisible) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            if (transportVisible) {
+                setTextViewText(R.id.tv_vpn_notification_transport, LinkNetLanguage.tr(context, transport))
+            }
             setOnClickPendingIntent(R.id.btn_vpn_notification_action, actionPendingIntent)
 
             // Вторая кнопка — «Переподключить» — только у живого туннеля.

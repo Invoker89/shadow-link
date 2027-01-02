@@ -1401,7 +1401,6 @@
  "Не удалось собрать отчёт: {0}": "Failed to collect the report: {0}",
  "Сводка: туннель, профиль, умные узлы, сеть и логи": "Summary: tunnel, profile, smart nodes, network and logs",
  "Сводка о состоянии туннеля, профиле, сети, умных узлах и журнале. Ключи и пароли в отчёте маскируются.": "Summary of the tunnel state, profile, network, smart nodes and log. Keys and passwords are masked in the report.",
- "Подключить или отключить Link NET": "Connect or disconnect Link NET",
  "Поиск по настройкам": "Search settings",
  "Очистить поиск": "Clear search",
  "Ничего не найдено": "Nothing found",
@@ -1410,5 +1409,10 @@
  "03 // ПРИЛОЖЕНИЕ": "03 // APPLICATION",
  "04 // ОБНОВЛЕНИЯ": "04 // UPDATES",
  "05 // ДИАГНОСТИКА": "05 // DIAGNOSTICS",
- "06 // ПРИЛОЖЕНИЯ В ТУННЕЛЕ": "06 // APPS IN TUNNEL"
+ "06 // ПРИЛОЖЕНИЯ В ТУННЕЛЕ": "06 // APPS IN TUNNEL",
+ "Транспорт в шторке": "Transport in notification shade",
+ "Показывать транспорт в шторке; скорость, адрес и страна показываются всегда при подключении": "Show transport in the notification shade; speed, address and country are always shown while connected",
+ "Узкая строка без кнопок «Отключить» и «Переподключить» — они появятся, если развернуть карточку": "Narrow row without “Disconnect” and “Reconnect” buttons — they appear if you expand the card",
+ "В шторке: {0}. Кнопки «Отключить» и «Переподключить» — после разворота карточки.": "In notification shade: {0}. “Disconnect” and “Reconnect” buttons — after expanding card.",
+ "В шторке: {0}\n+ кнопки «Отключить» и «Переподключить» под адресом.": "In notification shade: {0}\n+ “Disconnect” and “Reconnect” buttons below the address."
 }

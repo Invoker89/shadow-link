@@ -34,15 +34,16 @@ class NotificationSettingsActivity : AppCompatActivity() {
         val preview = findViewById<TextView>(R.id.tv_notification_preview)
 
         fun renderPreview(details: Boolean, collapsed: Boolean) {
+            val speeds = "↓ 1,4 МБ/с  ↑ 0,2 МБ/с"
             val line = if (details) {
-                "🇩🇪 Германия · 185.123.45.67\nWARP · ↓ 1,4 МБ/с ↑ 0,2 МБ/с"
+                "🇩🇪 Германия · 185.123.45.67  $speeds\nWARP"
             } else {
-                "🇩🇪 Германия · 185.123.45.67"
+                "🇩🇪 Германия · 185.123.45.67  $speeds"
             }
             preview.text = if (collapsed) {
-                "В шторке: $line. Кнопка «Отключить» — после разворота карточки."
+                "В шторке: $line. Кнопки «Отключить» и «Переподключить» — после разворота карточки."
             } else {
-                "В шторке: $line\n+ кнопка «Отключить»."
+                "В шторке: $line\n+ кнопки «Отключить» и «Переподключить» под адресом."
             }
         }
 
