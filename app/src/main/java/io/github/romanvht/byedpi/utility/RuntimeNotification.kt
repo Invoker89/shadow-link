@@ -112,7 +112,8 @@ object RuntimeNotification {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.notification_title))
+            // Заголовок не задаём: системная шапка уже показывает название
+            // приложения «Shadow Link», второй раз его выводить не нужно.
             .setContentText(lines.firstOrNull().orEmpty())
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
             .setSilent(true)

@@ -62,27 +62,29 @@
                 android:id="@+id/tv_vpn_notification_speed_down"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:alpha="0.95"
+                android:alpha="1.0"
                 android:fontFamily="monospace"
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="↓ 0 Б/с"
+                android:minWidth="112dp"
+                android:text="↓ 0 КБ/с"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification"
-                android:textSize="10sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tv_vpn_notification_speed_up"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:alpha="0.70"
+                android:alpha="0.85"
                 android:fontFamily="monospace"
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="↑ 0 Б/с"
+                android:minWidth="112dp"
+                android:text="↑ 0 КБ/с"
                 android:textAppearance="@android:style/TextAppearance.Material.Notification"
-                android:textSize="10sp" />
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
